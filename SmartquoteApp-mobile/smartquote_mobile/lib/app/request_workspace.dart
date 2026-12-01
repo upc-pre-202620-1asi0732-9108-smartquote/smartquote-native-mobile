@@ -207,7 +207,7 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
   }
 
   Future<void> changeAssignment(PurchaseRequest current) async {
-    final selection = await showDialog<(String, String?)>(
+    final selection = await showDialog<AssignmentSelection>(
       context: context,
       builder: (_) => AssignmentDialog(
         repository: widget.services.requests,
@@ -218,8 +218,10 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
     final updated = await perform(
       () => widget.services.requests.assignAnalyst(
         current,
-        selection.$1,
-        reason: selection.$2,
+        selection.analystId,
+        reason: selection.reason,
+        nextStep: selection.nextStep,
+        contextNote: selection.contextNote,
       ),
     );
     if (!mounted) return;
@@ -232,6 +234,9 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
   }
 
   Future<void> showAssignmentHistory() async {
+    final authorized =
+        widget.services.auth.session!.manager ||
+        request?.assignedAnalystId == currentUserId;
     final entries = widget.services.requests.assignmentHistory(
       widget.requestId,
     );
@@ -261,7 +266,9 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
                         'Anterior: ${entry['previousAnalystId'] == null ? 'Sin asignar' : analystName(textOf(entry, 'previousAnalystId'))}\n'
                         'Analista: ${analystName(textOf(entry, 'analystId'))}\n'
                         'Registrado por: ${actorLabel(textOf(entry, 'assignedBy'), currentUserId, 'Jefe de compras')}'
-                        '${entry['reason'] == null ? '' : '\nMotivo: ${textOf(entry, 'reason')}'}',
+                        '${entry['reason'] == null ? '' : '\nMotivo: ${textOf(entry, 'reason')}'}'
+                        '${!authorized || entry['nextStep'] == null ? '' : '\nSiguiente paso: ${textOf(entry, 'nextStep')}'}'
+                        '${!authorized || entry['contextNote'] == null ? '' : '\nNota de traspaso: ${textOf(entry, 'contextNote')}'}',
                       ),
                     ),
                 ],
@@ -276,6 +283,93 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
           ),
         ],
       ),
+    );
+  }
+
+  List<Widget> statusHistory(JsonObject data) => [
+    for (final h in history)
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          '${historyStatusLabel(textOf(h, 'fromStatus'), fromSchedule: data['scheduleOccurrenceId'] != null)} → ${historyStatusLabel(textOf(h, 'toStatus'), fromSchedule: data['scheduleOccurrenceId'] != null)}',
+        ),
+        subtitle: Text(
+          '${textOf(h, 'reason')}\n${dateLabel(textOf(h, 'changedAt'), time: true)} · ${textOf(h, 'changedBy')}',
+        ),
+      ),
+    if (history.isEmpty) const Text('Sin cambios de estado.'),
+  ];
+
+  Widget handoffCard(JsonObject handoff, bool manager) {
+    final rawLinks = handoff['relatedRecords'];
+    final links = rawLinks is Map ? objectOf(rawLinks) : <String, dynamic>{};
+    final clarificationIndex = manager && widget.services.sensitivity != null
+        ? 6
+        : 5;
+    return InfoCard(
+      title: 'Traspaso de la solicitud',
+      children: [
+        Text('Siguiente paso: ${textOf(handoff, 'nextStep')}'),
+        Text('Nota de traspaso: ${textOf(handoff, 'contextNote')}'),
+        Text(
+          'De ${analystName(textOf(handoff, 'previousAnalystId'))} a ${analystName(textOf(handoff, 'analystId'))}',
+        ),
+        Text(
+          '${dateLabel(textOf(handoff, 'assignedAt'), time: true)} · ${actorLabel(textOf(handoff, 'assignedBy'), currentUserId, 'Jefe de compras')}',
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            if (links.containsKey('assignmentHistory'))
+              TextButton(
+                onPressed: busy ? null : showAssignmentHistory,
+                child: const Text('Asignaciones'),
+              ),
+            if (links.containsKey('requestHistory'))
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => showDialog<void>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Historial de estados'),
+                          content: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: statusHistory(request!.data),
+                            ),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Cerrar'),
+                            ),
+                          ],
+                        ),
+                      ),
+                child: const Text('Estados'),
+              ),
+            if (links.containsKey('requirementRevisions') &&
+                widget.services.workflows != null)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() => tab = clarificationIndex),
+                child: const Text('Revisiones técnicas'),
+              ),
+            if (links.containsKey('quotations'))
+              TextButton(
+                onPressed: busy ? null : () => setState(() => tab = 1),
+                child: const Text('Ver cotizaciones'),
+              ),
+            if (links.containsKey('simulations'))
+              TextButton(
+                onPressed: busy ? null : () => setState(() => tab = 2),
+                child: const Text('Ver simulaciones'),
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -408,6 +502,13 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
   Widget detail(bool purchasing, bool production, bool manager) {
     final current = request!;
     final data = current.data;
+    final rawHandoff = data['currentHandoff'];
+    final handoff =
+        rawHandoff is Map &&
+            (manager ||
+                (purchasing && current.assignedAnalystId == currentUserId))
+        ? objectOf(rawHandoff)
+        : null;
     return RefreshIndicator(
       onRefresh: load,
       child: ListView(
@@ -487,6 +588,7 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
                 ),
             ],
           ),
+          if (handoff != null) handoffCard(handoff, manager),
           for (final item in request!.items)
             InfoCard(
               title: textOf(item, 'description'),
@@ -548,19 +650,7 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
           ),
           InfoCard(
             title: 'Historial de estados',
-            children: [
-              for (final h in history)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    '${historyStatusLabel(textOf(h, 'fromStatus'), fromSchedule: data['scheduleOccurrenceId'] != null)} → ${historyStatusLabel(textOf(h, 'toStatus'), fromSchedule: data['scheduleOccurrenceId'] != null)}',
-                  ),
-                  subtitle: Text(
-                    '${textOf(h, 'reason')}\n${dateLabel(textOf(h, 'changedAt'), time: true)} · ${textOf(h, 'changedBy')}',
-                  ),
-                ),
-              if (history.isEmpty) const Text('Sin cambios de estado.'),
-            ],
+            children: statusHistory(data),
           ),
           if (manager)
             InfoCard(

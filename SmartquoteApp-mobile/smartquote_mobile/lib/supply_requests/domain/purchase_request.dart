@@ -50,6 +50,8 @@ abstract interface class RequestRepository {
     PurchaseRequest request,
     String analystId, {
     String? reason,
+    String? nextStep,
+    String? contextNote,
   });
   Future<List<JsonObject>> assignmentHistory(String id);
   Future<void> changeStatus(
