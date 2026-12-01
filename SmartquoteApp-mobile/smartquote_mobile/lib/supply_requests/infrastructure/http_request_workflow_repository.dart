@@ -53,6 +53,43 @@ class HttpRequestWorkflowRepository implements RequestWorkflowRepository {
   }
 
   @override
+  Future<void> proposeRevision(
+    String clarificationId,
+    JsonObject payload,
+  ) async {
+    await api.request(
+      '/technical-clarifications/$clarificationId/requirement-proposals',
+      method: 'POST',
+      body: payload,
+    );
+  }
+
+  @override
+  Future<List<JsonObject>> proposals(
+    String clarificationId, {
+    required int page,
+    required int pageSize,
+  }) async => objectsOf(
+    await api.request(
+      '/technical-clarifications/$clarificationId/requirement-proposals',
+      query: {'page': page, 'pageSize': pageSize},
+    ),
+  );
+
+  @override
+  Future<void> decideProposal(
+    String clarificationId,
+    String proposalId,
+    JsonObject payload,
+  ) async {
+    await api.request(
+      '/technical-clarifications/$clarificationId/requirement-proposals/$proposalId/decision',
+      method: 'POST',
+      body: payload,
+    );
+  }
+
+  @override
   Future<List<JsonObject>> revisions(String requestId) async => objectsOf(
     await api.request('/purchase-requests/$requestId/requirement-revisions'),
   );

@@ -7,6 +7,17 @@ abstract interface class RequestWorkflowRepository {
   Future<void> read(String id);
   Future<JsonObject> respond(String id, String answer, int version);
   Future<void> revise(String id, JsonObject payload);
+  Future<void> proposeRevision(String clarificationId, JsonObject payload);
+  Future<List<JsonObject>> proposals(
+    String clarificationId, {
+    required int page,
+    required int pageSize,
+  });
+  Future<void> decideProposal(
+    String clarificationId,
+    String proposalId,
+    JsonObject payload,
+  );
   Future<List<JsonObject>> revisions(String requestId);
   Future<List<JsonObject>> schedules({int page = 1});
   Future<JsonObject> schedule(String id);

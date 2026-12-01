@@ -46,7 +46,7 @@ JsonObject clarificationFixture({String status = 'Pending'}) => {
 
 void main() {
   testWidgets(
-    'US15 E3 — explicit specification confirmation retains mandatory rule and both versions',
+    'US-TB01 — specialist proposes a value without applying a revision',
     (tester) async {
       final api = TestApi();
       final s = workflowServices(api);
@@ -55,7 +55,7 @@ void main() {
       api.responses['/technical-clarifications'] = [
         clarificationFixture(status: 'Answered'),
       ];
-      api.responses['/technical-clarifications/$fieldId/requirement-revisions'] =
+      api.responses['/technical-clarifications/$fieldId/requirement-proposals'] =
           {};
       await tester.pumpWidget(
         MaterialApp(
@@ -63,16 +63,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Revisar especificación'));
-      await tester.tap(find.text('Revisar especificación'));
+      await tester.ensureVisible(find.text('Proponer corrección'));
+      await tester.tap(find.text('Proponer corrección'));
       await tester.pumpAndSettle();
-      expect(find.text('Confirmar nueva especificación'), findsOneWidget);
+      expect(find.text('Proponer corrección técnica'), findsOneWidget);
+      expect(find.textContaining('Especificación vigente:'), findsOneWidget);
       expect(
         api.calls.where((c) => c.path.endsWith('/requirement-revisions')),
         isEmpty,
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Valor esperado'),
+        find.widgetWithText(TextFormField, 'Valor propuesto'),
         '21',
       );
       await tester.ensureVisible(
@@ -82,24 +83,87 @@ void main() {
         find.widgetWithText(TextFormField, 'Justificación del cambio'),
         'Especificación confirmada por producción.',
       );
-      await tester.tap(find.text('Confirmar cambio'));
+      await tester.tap(find.text('Enviar propuesta'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       final body =
           api.calls
-                  .where((c) => c.path.endsWith('/requirement-revisions'))
+                  .where((c) => c.path.endsWith('/requirement-proposals'))
                   .single
                   .body
               as Map;
       expect(body['expectedClarificationVersion'], 2);
       expect(body['expectedRequestVersion'], 3);
-      expect(body['specification']['expectedValue'], '21');
-      expect(body['specification']['isMandatory'], true);
+      expect(body['expectedValue'], '21');
+      expect(body.containsKey('specification'), isFalse);
+      expect(
+        api.calls.where(
+          (c) =>
+              c.method == 'POST' && c.path.endsWith('/requirement-revisions'),
+        ),
+        isEmpty,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('US-TB01 — manager decides using the visible proposal version', (
+    tester,
+  ) async {
+    final api = TestApi(role: 'PurchaseManager');
+    final services = workflowServices(api);
+    addTearDown(services.auth.dispose);
+    services.auth.session = Session.fromJson(sessionFixture(api.role));
+    final current = {
+      'operator': 'GreaterThanOrEqual',
+      'expectedValue': '20',
+      'unitOfMeasure': '%',
+    };
+    final proposalsPath =
+        '/technical-clarifications/$fieldId/requirement-proposals';
+    api.responses['/purchase-requests/$requestId/clarifications'] = [
+      clarificationFixture(status: 'Answered'),
+    ];
+    api.responses['/purchase-requests/$requestId/requirement-revisions'] = [];
+    api.responses[proposalsPath] = [
+      {
+        'id': 'proposal-one',
+        'status': 'Pending',
+        'previous': current,
+        'proposed': {...current, 'expectedValue': '21'},
+        'version': 4,
+        'reason': 'Confirmación de producción.',
+      },
+    ];
+    api.responses['$proposalsPath/proposal-one/decision'] = {};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClarificationsPanel(services: services, requestId: requestId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver propuestas técnicas'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Valor base:'), findsOneWidget);
+    expect(find.textContaining('21 %'), findsOneWidget);
+    await tester.tap(find.text('Aceptar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Motivo de la decisión'),
+      'Validado para el lote.',
+    );
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final decision = api.calls.singleWhere((c) => c.path.endsWith('/decision'));
+    expect(decision.body, {
+      'decision': 'Accept',
+      'reason': 'Validado para el lote.',
+      'expectedVersion': 4,
+    });
+  });
   testWidgets(
     'US16 E2 E3 — editing and saving a generated draft never automatically submits it',
     (tester) async {
