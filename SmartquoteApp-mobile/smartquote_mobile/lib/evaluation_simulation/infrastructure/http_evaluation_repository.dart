@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../shared/domain/api_contract.dart';
 import '../domain/evaluation.dart';
 
@@ -64,6 +66,18 @@ class HttpEvaluationRepository implements EvaluationRepository {
     ),
   );
   @override
+  Future<JsonObject> previewDistributed(
+    String scenarioId,
+    String itemId,
+    String quotationId,
+  ) async => objectOf(
+    await api.request(
+      '/evaluation-scenarios/$scenarioId/distributed-simulations/preview',
+      method: 'POST',
+      body: {'requestedItemId': itemId, 'quotationId': quotationId},
+    ),
+  );
+  @override
   Future<Simulation> getSimulation(String id) async =>
       Simulation(objectOf(await api.request('/simulations/$id')));
   @override
@@ -71,4 +85,30 @@ class HttpEvaluationRepository implements EvaluationRepository {
       objectsOf(await api.request('/purchase-requests/$requestId/simulations'))
           .map(Simulation.new)
           .toList();
+
+  @override
+  Future<JsonObject> compare(String baseRunId, String targetRunId) async =>
+      objectOf(
+        await api.request(
+          '/simulations/$baseRunId/comparison',
+          query: {'targetRunId': targetRunId},
+        ),
+      );
+
+  @override
+  Future<Uint8List> exportComparative(String runId) async {
+    final result = await api.request(
+      '/simulations/$runId/comparative-export',
+      binary: true,
+    );
+    if (result is! List<int> ||
+        result.length < 4 ||
+        result[0] != 0x50 ||
+        result[1] != 0x4b ||
+        result[2] != 0x03 ||
+        result[3] != 0x04) {
+      throw const ApiFailure('La API no devolvió un archivo Excel válido.');
+    }
+    return result is Uint8List ? result : Uint8List.fromList(result);
+  }
 }

@@ -148,8 +148,9 @@ class _QuotationEvidenceDialogState
                           child: SelectableText(
                             content,
                             onSelectionChanged: (selection, _) {
-                              if (!selection.isValid || selection.isCollapsed)
+                              if (!selection.isValid || selection.isCollapsed) {
                                 return;
+                              }
                               selectionOffset = selection.start;
                               fragment.text = selection.textInside(content);
                             },

@@ -227,6 +227,7 @@ class TestApi implements ApiGateway {
     bool authenticated = true,
     String? idempotencyKey,
     Duration? timeout,
+    bool binary = false,
     void Function(int, int)? onSendProgress,
   }) async {
     calls.add(Call(path, method, body, query, authenticated, idempotencyKey));

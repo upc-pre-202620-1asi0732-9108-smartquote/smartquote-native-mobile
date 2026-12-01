@@ -1,4 +1,9 @@
+import 'dart:typed_data';
+
 import '../../shared/domain/api_contract.dart';
+
+const comparativeWorkbookMime =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 class EvaluationScenario {
   EvaluationScenario(this.data);
@@ -31,6 +36,13 @@ abstract interface class EvaluationRepository {
   );
   Future<Simulation> simulate(String scenarioId);
   Future<Simulation> simulateDistributed(String scenarioId);
+  Future<JsonObject> previewDistributed(
+    String scenarioId,
+    String itemId,
+    String quotationId,
+  );
   Future<Simulation> getSimulation(String id);
   Future<List<Simulation>> history(String requestId);
+  Future<JsonObject> compare(String baseRunId, String targetRunId);
+  Future<Uint8List> exportComparative(String runId);
 }

@@ -55,7 +55,7 @@ class HttpQuotationRepository implements QuotationRepository {
         'value': value,
         'reason': reason,
         'expectedVersion': quotation.version,
-        if (evidence != null) 'evidence': evidence,
+        'evidence': ?evidence,
       },
     );
   }

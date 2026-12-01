@@ -27,6 +27,7 @@ void main() {
       final simulate =
           '/evaluation-scenarios/$scenarioId/distributed-simulations';
       final issue = '$runPath/purchase-awards';
+      final outcome = '$runPath/approval-outcome';
       api.failures['$requestPath/purchase-award'] = const ApiFailure(
         'Ausente',
         status: 404,
@@ -109,6 +110,16 @@ void main() {
       await tester.tap(find.text('Guardar'));
       await tester.pumpAndSettle();
       expect(api.calls.where((call) => call.path == issue), hasLength(1));
+      api.responses[outcome] = {'status': 'NotConfirmed', 'orders': []};
+      final recoverButton = find.text('Consultar si se emitieron las órdenes');
+      await tester.ensureVisible(recoverButton);
+      await tester.pumpAndSettle();
+      await tester.tap(recoverButton);
+      await tester.pumpAndSettle();
+      expect(api.calls.where((call) => call.path == issue), hasLength(1));
+      final read = api.calls.singleWhere((call) => call.path == outcome);
+      expect(read.method, 'GET');
+      expect(read.body, isNull);
       api.failures.remove(issue);
       api.responses[issue] = {
         'award': {'mode': 'DistributedByItem', 'totalPen': 550},
@@ -127,7 +138,10 @@ void main() {
           },
         ],
       };
-      await tester.tap(find.text('Comprobar o reintentar la aprobación'));
+      final retryButton = find.text('Reintentar la misma aprobación');
+      await tester.ensureVisible(retryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(retryButton);
       await tester.pumpAndSettle();
       final attempts = api.calls.where((call) => call.path == issue).toList();
       expect(attempts.map((call) => call.idempotencyKey), [

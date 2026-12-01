@@ -8,6 +8,7 @@ import '../../supply_requests/domain/purchase_request.dart';
 import '../domain/evaluation.dart';
 import '../application/criteria_policy.dart';
 import '../../shared/presentation/form_dialog.dart';
+import 'simulation_history_tools.dart';
 
 class SimulationPanel extends StatefulWidget {
   const SimulationPanel({
@@ -353,6 +354,27 @@ class _SimulationPanelState extends OperationState<SimulationPanel> {
         'Versión: ${run.data['criteriaVersion']} · ${dateLabel(textOf(run.data, 'executedAt'), time: true)}',
       ),
       SelectableText('Identificador: ${run.id}'),
+      ComparativeExportButton(
+        key: ValueKey(run.id),
+        repository: widget.services.evaluations,
+        runId: run.id,
+      ),
+      if (widget.services.auth.session?.manager == true && runs.length > 1)
+        OutlinedButton(
+          onPressed: busy
+              ? null
+              : () => showDialog<void>(
+                  context: context,
+                  builder: (_) => SimulationComparisonDialog(
+                    repository: widget.services.evaluations,
+                    base: run,
+                    alternatives: runs
+                        .where((other) => other.id != run.id)
+                        .toList(),
+                  ),
+                ),
+          child: const Text('Comparar con otra simulación'),
+        ),
       if (run.recommendation != null)
         Text(
           'Recomendación: ${supplierNames[textOf(run.recommendation!, 'quotationId')] ?? shortId(textOf(run.recommendation!, 'quotationId'))}\n${friendlyExplanation(textOf(run.recommendation!, 'explanation'))}',

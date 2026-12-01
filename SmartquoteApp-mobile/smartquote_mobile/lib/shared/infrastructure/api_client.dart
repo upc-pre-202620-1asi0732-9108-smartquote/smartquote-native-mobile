@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -62,6 +64,7 @@ class ApiClient implements ApiGateway, SessionTransport {
     bool authenticated = true,
     String? idempotencyKey,
     Duration? timeout,
+    bool binary = false,
     void Function(int sent, int total)? onSendProgress,
   }) async {
     if (authenticated && accessToken == null) {
@@ -74,8 +77,10 @@ class ApiClient implements ApiGateway, SessionTransport {
       options: Options(
         method: method,
         receiveTimeout: timeout ?? const Duration(seconds: 45),
+        responseType: binary ? ResponseType.bytes : ResponseType.json,
         headers: {
           if (authenticated) 'Authorization': 'Bearer $accessToken',
+          if (binary) 'Accept': '*/*',
           'Idempotency-Key': ?idempotencyKey,
         },
       ),
@@ -124,7 +129,14 @@ class ApiClient implements ApiGateway, SessionTransport {
 
   static ApiFailure failureFrom(DioException error) {
     final status = error.response?.statusCode ?? 0;
-    final raw = error.response?.data;
+    var raw = error.response?.data;
+    if (raw is List<int>) {
+      try {
+        raw = jsonDecode(utf8.decode(raw));
+      } on FormatException {
+        raw = null;
+      }
+    }
     final problem = raw is Map ? objectOf(raw) : <String, dynamic>{};
     final code = textOf(problem, 'code');
     final draftField = RegExp(r'^items\[(\d+)\](?:\.requirements\[(\d+)\])?');
