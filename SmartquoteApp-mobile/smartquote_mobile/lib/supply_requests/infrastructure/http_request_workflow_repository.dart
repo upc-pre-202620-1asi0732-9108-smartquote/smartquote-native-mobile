@@ -116,4 +116,45 @@ class HttpRequestWorkflowRepository implements RequestWorkflowRepository {
       body: {'expectedVersion': version},
     );
   }
+
+  static const _drafts = '/purchase-request-drafts';
+
+  @override
+  Future<List<JsonObject>> manualDrafts({
+    required int page,
+    required int pageSize,
+  }) async => objectsOf(
+    await api.request(_drafts, query: {'page': page, 'pageSize': pageSize}),
+  );
+
+  @override
+  Future<JsonObject> manualDraft(String draftId) async =>
+      objectOf(await api.request('$_drafts/$draftId'));
+
+  @override
+  Future<JsonObject> createManualDraft(JsonObject content) async =>
+      objectOf(await api.request(_drafts, method: 'POST', body: content));
+
+  @override
+  Future<JsonObject> updateManualDraft(
+    String draftId,
+    int version,
+    JsonObject content,
+  ) async => objectOf(
+    await api.request(
+      '$_drafts/$draftId',
+      method: 'PUT',
+      body: {'expectedVersion': version, 'content': content},
+    ),
+  );
+
+  @override
+  Future<JsonObject> submitManualDraft(String draftId, int version) async =>
+      objectOf(
+        await api.request(
+          '$_drafts/$draftId/submit',
+          method: 'POST',
+          body: {'expectedVersion': version},
+        ),
+      );
 }

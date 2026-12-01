@@ -20,4 +20,16 @@ abstract interface class RequestWorkflowRepository {
     JsonObject content,
   );
   Future<void> submitDraft(String requestId, int version);
+  Future<List<JsonObject>> manualDrafts({
+    required int page,
+    required int pageSize,
+  });
+  Future<JsonObject> manualDraft(String draftId);
+  Future<JsonObject> createManualDraft(JsonObject content);
+  Future<JsonObject> updateManualDraft(
+    String draftId,
+    int version,
+    JsonObject content,
+  );
+  Future<JsonObject> submitManualDraft(String draftId, int version);
 }

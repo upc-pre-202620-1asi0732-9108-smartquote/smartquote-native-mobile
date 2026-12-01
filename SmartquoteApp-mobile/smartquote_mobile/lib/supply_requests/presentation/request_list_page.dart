@@ -6,6 +6,7 @@ import '../../shared/domain/api_contract.dart';
 import '../../shared/presentation/operation_state.dart';
 import '../../shared/presentation/ui.dart';
 import '../domain/purchase_request.dart';
+import 'manual_drafts_page.dart';
 import 'new_request_page.dart';
 
 class RequestListPage extends StatefulWidget {
@@ -85,6 +86,24 @@ class _RequestListPageState extends OperationState<RequestListPage> {
                   },
             icon: const Icon(Icons.add),
             label: const Text('Nueva solicitud'),
+          ),
+        if (widget.services.auth.session!.production &&
+            widget.services.workflows != null)
+          OutlinedButton.icon(
+            onPressed: busy
+                ? null
+                : () async {
+                    final id = await Navigator.push<String>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            ManualDraftsPage(services: widget.services),
+                      ),
+                    );
+                    if (id != null && mounted) await detail(id);
+                  },
+            icon: const Icon(Icons.edit_note),
+            label: const Text('Mis borradores privados'),
           ),
         const SizedBox(height: 16),
         if (widget.services.auth.session!.has('PurchaseAnalyst'))

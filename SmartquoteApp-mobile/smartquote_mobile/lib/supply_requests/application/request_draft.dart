@@ -55,6 +55,18 @@ class RequestDraft {
   DateTime? requiredDate = DateTime.now().add(const Duration(days: 7));
   String priority = 'Normal';
   final items = <ItemDraft>[ItemDraft()];
+
+  String? validateCapture() {
+    for (final (index, item) in items.indexed) {
+      if (item.quantity.trim().isEmpty) continue;
+      final quantity = double.tryParse(item.quantity.replaceAll(',', '.'));
+      if (quantity == null || !quantity.isFinite || quantity <= 0) {
+        return 'Ítem ${index + 1}: ingresa una cantidad mayor a cero o deja el campo vacío.';
+      }
+    }
+    return null;
+  }
+
   String? validate() {
     if (requiredDate == null) return 'Selecciona la fecha requerida.';
     if (items.isEmpty) return 'Agrega al menos un ítem.';

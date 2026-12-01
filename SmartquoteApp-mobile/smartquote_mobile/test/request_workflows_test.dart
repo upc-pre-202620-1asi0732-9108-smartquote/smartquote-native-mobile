@@ -10,6 +10,7 @@ import 'package:smartquote_mobile/supply_requests/application/request_draft.dart
 import 'package:smartquote_mobile/supply_requests/presentation/clarifications_panel.dart';
 import 'package:smartquote_mobile/supply_requests/presentation/recurring_requests_page.dart';
 import 'package:smartquote_mobile/supply_requests/presentation/new_request_page.dart';
+import 'package:smartquote_mobile/supply_requests/presentation/request_list_page.dart';
 import 'package:smartquote_mobile/supply_requests/domain/purchase_request.dart';
 import 'package:smartquote_mobile/quotation_intake/presentation/expiry_alerts_page.dart';
 
@@ -218,6 +219,119 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('US-TB09 — resumes a private draft before explicit submission', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final api = TestApi();
+    final services = workflowServices(api);
+    addTearDown(services.auth.dispose);
+    services.auth.session = Session.fromJson(sessionFixture(api.role));
+    const collection = '/purchase-request-drafts';
+    const draftId = 'draft-one';
+    const draftRoute = '$collection/$draftId';
+    final capture = {
+      'draftId': draftId,
+      'version': 1,
+      'updatedAt': '2026-12-01T15:00:00Z',
+      'content': {
+        'requiredDate': '2026-12-12',
+        'priority': 'Normal',
+        'items': [
+          {
+            'description': 'Alimento para pollos',
+            'quantity': 800,
+            'unitOfMeasure': 'kg',
+            'requirements': [
+              {
+                'name': 'Proteína',
+                'operator': 'Equals',
+                'expectedValue': null,
+                'isMandatory': true,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    api.responses[collection] = capture;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: RequestListPage(services: services)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nueva solicitud'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Descripción'),
+      'Alimento para pollos',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Guardar borrador privado'),
+      280,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Guardar borrador privado'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar borrador privado'));
+    await tester.pumpAndSettle();
+    final create = api.calls.where((entry) => entry.path == collection).single;
+    expect(create.method, 'POST');
+    expect(
+      objectsOf(objectOf(create.body)['items']).single['quantity'],
+      isNull,
+    );
+    expect(api.calls.where((entry) => entry.path.endsWith('/submit')), isEmpty);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    api.responses[collection] = [capture];
+    api.responses[draftRoute] = capture;
+    await tester.tap(find.text('Mis borradores privados'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alimento para pollos'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(TextFormField, 'Alimento para pollos'),
+      findsOneWidget,
+    );
+    final expected = find.widgetWithText(TextFormField, 'Valor esperado');
+    await tester.scrollUntilVisible(
+      expected,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(expected, '20');
+    api.responses[draftRoute] = {...capture, 'version': 2};
+    api.responses['$draftRoute/submit'] = requestFixture();
+    await tester.scrollUntilVisible(
+      find.text('Enviar solicitud'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Enviar solicitud'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enviar solicitud'));
+    await tester.pumpAndSettle();
+    final update = api.calls
+        .where((entry) => entry.path == draftRoute && entry.method == 'PUT')
+        .single;
+    final updateBody = objectOf(update.body);
+    expect(updateBody['expectedVersion'], 1);
+    final updated = objectsOf(objectOf(updateBody['content'])['items']).single;
+    expect(objectsOf(updated['requirements']).single['expectedValue'], '20');
+    expect(
+      api.calls
+          .where((entry) => entry.path == '$draftRoute/submit')
+          .single
+          .body,
+      {'expectedVersion': 2},
+    );
+    expect(find.byType(RequestWorkspace), findsOneWidget);
+  });
 
   testWidgets('US16 E1 — invalid recurrence is rejected before HTTP', (
     tester,
