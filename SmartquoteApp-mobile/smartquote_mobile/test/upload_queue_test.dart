@@ -49,8 +49,19 @@ class QueueRepository implements QuotationRepository {
     Quotation quotation,
     String fieldId,
     String value,
+    String reason, {
+    JsonObject? evidence,
+  }) async {}
+  @override
+  Future<JsonObject> documentPage(String quotationId, int page) =>
+      throw UnsupportedError('Upload does not read document pages.');
+  @override
+  Future<void> resolveConflict(
+    Quotation quotation,
+    String fieldId,
+    String candidateId,
     String reason,
-  ) async {}
+  ) => throw UnsupportedError('Upload does not resolve conflicts.');
   @override
   Future<void> addSpecification(
     Quotation quotation,

@@ -66,15 +66,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Verificar / corregir con evidencia'),
+        find.text('Verificar / corregir'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.ensureVisible(
-        find.widgetWithText(TextButton, 'Verificar / corregir con evidencia'),
+        find.widgetWithText(TextButton, 'Verificar / corregir'),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Verificar / corregir con evidencia'));
+      await tester.tap(find.text('Verificar / corregir'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Valor verificado'),

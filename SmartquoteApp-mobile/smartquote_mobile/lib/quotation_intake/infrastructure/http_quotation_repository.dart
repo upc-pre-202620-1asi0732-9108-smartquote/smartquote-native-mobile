@@ -45,13 +45,39 @@ class HttpQuotationRepository implements QuotationRepository {
     Quotation quotation,
     String fieldId,
     String value,
-    String reason,
-  ) async {
+    String reason, {
+    JsonObject? evidence,
+  }) async {
     await api.request(
       '/quotations/${quotation.id}/fields/$fieldId',
       method: 'PUT',
       body: {
         'value': value,
+        'reason': reason,
+        'expectedVersion': quotation.version,
+        if (evidence != null) 'evidence': evidence,
+      },
+    );
+  }
+
+  @override
+  Future<JsonObject> documentPage(String quotationId, int page) async =>
+      objectOf(
+        await api.request('/quotations/$quotationId/document/pages/$page'),
+      );
+
+  @override
+  Future<void> resolveConflict(
+    Quotation quotation,
+    String fieldId,
+    String candidateId,
+    String reason,
+  ) async {
+    await api.request(
+      '/quotations/${quotation.id}/fields/$fieldId/conflict-resolution',
+      method: 'POST',
+      body: {
+        'candidateId': candidateId,
         'reason': reason,
         'expectedVersion': quotation.version,
       },
