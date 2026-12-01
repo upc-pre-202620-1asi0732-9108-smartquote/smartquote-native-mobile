@@ -13,17 +13,22 @@ class NewRequestPage extends StatefulWidget {
     required this.services,
     this.existing,
     this.recurring = false,
-  });
+    this.occurrence,
+  }) : assert(occurrence == null || (existing != null && !recurring));
   final Services services;
   final PurchaseRequest? existing;
   final bool recurring;
+  final JsonObject? occurrence;
   @override
   State<NewRequestPage> createState() => _NewRequestPageState();
 }
 
 class _NewRequestPageState extends OperationState<NewRequestPage> {
   final _form = GlobalKey<FormState>();
-  late final draft = widget.existing == null
+  bool get partial => widget.occurrence != null;
+  late final draft = partial
+      ? RequestDraft.fromJson(objectOf(widget.occurrence!['content']))
+      : widget.existing == null
       ? RequestDraft()
       : RequestDraft.fromJson(widget.existing!.data);
   int intervalDays = 7, offsetDays = 2;
@@ -43,7 +48,7 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
       return;
     }
     if (!_form.currentState!.validate()) return;
-    final invalid = draft.validate();
+    final invalid = partial ? null : draft.validate();
     if (invalid != null) {
       setState(() => error = ApiFailure(invalid));
       return;
@@ -54,11 +59,17 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
           final body = draft.toJson()..remove('requiredDate');
           await widget.services.workflows!.createSchedule({
             ...body,
-            'startDate': draft.requiredDate.toIso8601String().substring(0, 10),
+            'startDate': draft.requiredDate!.toIso8601String().substring(0, 10),
             'intervalDays': intervalDays,
             'requiredDateOffsetDays': offsetDays,
             'timeZoneId': zone,
           });
+        } else if (partial) {
+          await widget.services.workflows!.captureOccurrenceDraft(
+            widget.existing!.id,
+            integerOf(widget.occurrence!, 'version'),
+            draft.toJson(partial: true),
+          );
         } else {
           // Use the version of the form being edited, not a newer version silently fetched on save.
           await widget.services.workflows!.saveDraft(widget.existing!.id, {
@@ -95,11 +106,14 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
       onChanged: change,
       validator: numeric
           ? (v) {
+              if (partial && (v ?? '').trim().isEmpty) return null;
               final parsed = double.tryParse((v ?? '').replaceAll(',', '.'));
               return parsed == null || !parsed.isFinite || parsed <= 0
                   ? 'Ingresa una cantidad mayor a cero.'
                   : null;
             }
+          : partial
+          ? null
           : requiredValue,
     ),
   );
@@ -125,6 +139,10 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
             children: [
               if (busy) const LinearProgressIndicator(),
               ErrorNotice(error),
+              if (partial)
+                const Text(
+                  'Los cambios se aplican a esta ocurrencia. La programación conserva sus datos.',
+                ),
               const Text(
                 'Registra lo que la granja necesita; no se inventan requisitos ni datos del proveedor.',
               ),
@@ -139,18 +157,25 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
                           : 'Fecha requerida',
                     ),
                     subtitle: Text(
-                      dateLabel(draft.requiredDate.toIso8601String()),
+                      draft.requiredDate == null
+                          ? 'Sin fecha'
+                          : dateLabel(draft.requiredDate!.toIso8601String()),
                     ),
                     trailing: const Icon(Icons.calendar_month),
                     onTap: () async {
                       final now = DateUtils.dateOnly(DateTime.now());
+                      final currentDate = draft.requiredDate ?? now;
+                      final lastDate = now.add(const Duration(days: 730));
+                      final initialDate = currentDate.isBefore(now)
+                          ? now
+                          : currentDate.isAfter(lastDate)
+                          ? lastDate
+                          : currentDate;
                       final value = await showDatePicker(
                         context: context,
-                        initialDate: draft.requiredDate.isBefore(now)
-                            ? now
-                            : draft.requiredDate,
+                        initialDate: initialDate,
                         firstDate: now,
-                        lastDate: now.add(const Duration(days: 730)),
+                        lastDate: lastDate,
                       );
                       if (value != null) {
                         setState(() => draft.requiredDate = value);

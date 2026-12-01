@@ -161,6 +161,34 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
     }
   }
 
+  Future<void> editDraft(PurchaseRequest current) async {
+    final result = await perform(() async {
+      try {
+        return (
+          occurrence: await widget.services.workflows!.occurrenceDraft(
+            current.id,
+          ),
+        );
+      } on ApiFailure catch (failure) {
+        if (failure.status != 405) rethrow;
+        // The previous API version supported only PUT on this route.
+        return (occurrence: null);
+      }
+    });
+    if (!mounted || result == null) return;
+    final edited = await Navigator.push(
+      context,
+      MaterialPageRoute<String>(
+        builder: (_) => NewRequestPage(
+          services: widget.services,
+          existing: current,
+          occurrence: result.occurrence,
+        ),
+      ),
+    );
+    if (mounted && edited != null) await load();
+  }
+
   Future<void> submitDraft() async {
     if (!await confirmAction(
       context,
@@ -396,20 +424,7 @@ class _RequestWorkspaceState extends OperationState<RequestWorkspace> {
                   'Borrador recurrente: privado y pendiente de revisión. Guardar cambios no lo envía a adquisiciones.',
                 ),
                 OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute<String>(
-                              builder: (_) => NewRequestPage(
-                                services: widget.services,
-                                existing: request,
-                              ),
-                            ),
-                          );
-                          if (mounted) await load();
-                        },
+                  onPressed: busy ? null : () => editDraft(current),
                   child: const Text('Editar borrador'),
                 ),
                 FilledButton(

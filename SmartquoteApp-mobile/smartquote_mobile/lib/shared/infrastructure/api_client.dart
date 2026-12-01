@@ -126,9 +126,24 @@ class ApiClient implements ApiGateway, SessionTransport {
     final status = error.response?.statusCode ?? 0;
     final raw = error.response?.data;
     final problem = raw is Map ? objectOf(raw) : <String, dynamic>{};
+    final code = textOf(problem, 'code');
+    final draftField = RegExp(r'^items\[(\d+)\](?:\.requirements\[(\d+)\])?');
     final fields = problem['errors'] is Map
-        ? (problem['errors'] as Map).values
-              .expand((v) => v is List ? v : [v])
+        ? (problem['errors'] as Map).entries
+              .expand((entry) {
+                final value = entry.value;
+                final messages = value is List ? value : [value];
+                final position = code == 'invalid_request_draft'
+                    ? draftField.firstMatch(entry.key.toString())
+                    : null;
+                if (position == null) return messages;
+                final item = int.parse(position[1]!) + 1;
+                final requirement = position[2];
+                final label = requirement == null
+                    ? 'Ítem $item'
+                    : 'Ítem $item, requisito ${int.parse(requirement) + 1}';
+                return messages.map((message) => '$label: $message');
+              })
               .join(' ')
         : '';
     final fallback = switch (status) {
@@ -151,7 +166,7 @@ class ApiClient implements ApiGateway, SessionTransport {
     return ApiFailure(
       detail.isEmpty ? fallback : detail,
       status: status,
-      code: textOf(problem, 'code'),
+      code: code,
       traceId: textOf(problem, 'traceId'),
     );
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartquote_mobile/app/request_workspace.dart';
 import 'package:smartquote_mobile/app/services.dart';
 import 'package:smartquote_mobile/identity_access/domain/session.dart';
 import 'package:smartquote_mobile/shared/domain/api_contract.dart';
@@ -145,6 +146,79 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets(
+    'US-TB02 — captures only the occurrence using its viewed version',
+    (tester) async {
+      final api = TestApi()..status = 'Draft';
+      final services = workflowServices(api);
+      addTearDown(services.auth.dispose);
+      services.auth.session = Session.fromJson(sessionFixture(api.role));
+      final route = '/purchase-requests/$requestId/draft';
+      api.responses[route] = {
+        'version': 7,
+        'content': {
+          'requiredDate': null,
+          'priority': 'Normal',
+          'items': [
+            {
+              'description': 'Alimento',
+              'quantity': 1000,
+              'unitOfMeasure': 'kg',
+              'requirements': [
+                {'name': 'Proteína', 'operator': 'GreaterThanOrEqual'},
+              ],
+            },
+          ],
+        },
+      };
+      api.responses['$route/capture'] = {};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RequestWorkspace(services: services, requestId: requestId),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Editar borrador'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sin fecha'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Cantidad'),
+        '800',
+      );
+      await tester.scrollUntilVisible(
+        find.text('Guardar borrador sin enviar'),
+        280,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Guardar borrador sin enviar'));
+      await tester.pumpAndSettle();
+
+      expect(
+        api.calls.where((call) => call.path == route).single.method,
+        'GET',
+      );
+      final update = api.calls
+          .where((call) => call.path == '$route/capture')
+          .single;
+      expect(update.method, 'PUT');
+      final payload = objectOf(update.body);
+      expect(payload['expectedVersion'], 7);
+      final content = objectOf(payload['content']);
+      expect(content['requiredDate'], isNull);
+      final editedItem = objectsOf(content['items']).single;
+      expect(editedItem['quantity'], 800);
+      expect(objectsOf(editedItem['requirements']).single['expectedValue'], '');
+      expect(api.calls.where((call) => call.path.endsWith('/submit')), isEmpty);
+      expect(
+        api.calls.where(
+          (call) => call.path.contains('/recurring-request-schedules'),
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('US16 E1 — invalid recurrence is rejected before HTTP', (
     tester,
   ) async {
