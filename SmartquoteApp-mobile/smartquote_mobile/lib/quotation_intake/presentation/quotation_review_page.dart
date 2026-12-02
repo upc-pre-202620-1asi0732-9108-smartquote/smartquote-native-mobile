@@ -422,6 +422,8 @@ class _QuotationReviewPageState extends OperationState<QuotationReviewPage> {
         Text(
           'Corrección: ${textOf(c, 'previousValue')} → ${textOf(c, 'correctedValue')} · ${textOf(c, 'reason')} · ${dateLabel(textOf(c, 'correctedAt'), time: true)}',
         ),
+        if (textOf(c, 'correctedBy').isNotEmpty)
+          SelectableText('Autor: ${textOf(c, 'correctedBy')}'),
         if (c['evidence'] is Map) SelectableText(evidenceLabel(c['evidence'])),
       ],
     ],

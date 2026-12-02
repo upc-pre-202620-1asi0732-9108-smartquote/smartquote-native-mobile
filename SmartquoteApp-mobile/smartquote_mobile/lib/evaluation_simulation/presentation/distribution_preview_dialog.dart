@@ -46,6 +46,12 @@ class _DistributionPreviewDialogState
     return item == null ? id : textOf(item, 'description');
   }
 
+  Widget issueLabel(JsonObject issue) {
+    final id = textOf(issue, 'requestedItemId');
+    final reason = friendlyExplanation(textOf(issue, 'message'));
+    return Text(id.isEmpty ? reason : '${itemName(id)}: $reason');
+  }
+
   Widget combination(String title, JsonObject data) => InfoCard(
     title: title,
     children: [
@@ -152,7 +158,7 @@ class _DistributionPreviewDialogState
                     'Diferencia: ${money(data['differencePen'] as num?, 'PEN')}',
                   ),
                 for (final issue in objectsOf(data['issues']))
-                  Text(friendlyExplanation(textOf(issue, 'message'))),
+                  issueLabel(issue),
               ],
             ],
           ),

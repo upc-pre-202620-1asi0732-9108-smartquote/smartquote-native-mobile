@@ -105,6 +105,7 @@ class _QuotationEvidenceDialogState
   Widget build(BuildContext context) {
     final loaded = documentPage;
     final content = loaded == null ? '' : textOf(loaded, 'text');
+    final pageCount = loaded == null ? 0 : integerOf(loaded, 'pageCount');
     return AlertDialog(
       title: Text('Anclar corrección: ${widget.fieldTitle}'),
       content: SizedBox(
@@ -136,7 +137,9 @@ class _QuotationEvidenceDialogState
                   ],
                 ),
                 if (loaded != null) ...[
-                  Text('Página ${loaded['pageNumber']} · Texto del documento'),
+                  Text(
+                    'Página ${loaded['pageNumber']}${pageCount > 0 ? ' de $pageCount' : ''} · Texto del documento',
+                  ),
                   if (content.isEmpty)
                     const Text('Esta página no tiene texto verificable.'),
                   if (content.isNotEmpty)

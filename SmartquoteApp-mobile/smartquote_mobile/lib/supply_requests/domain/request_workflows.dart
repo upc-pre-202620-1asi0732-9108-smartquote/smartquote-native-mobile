@@ -25,7 +25,7 @@ abstract interface class RequestWorkflowRepository {
   Future<JsonObject> pause(String id, int version);
   Future<void> saveDraft(String requestId, JsonObject payload);
   Future<JsonObject> occurrenceDraft(String requestId);
-  Future<void> captureOccurrenceDraft(
+  Future<JsonObject> captureOccurrenceDraft(
     String requestId,
     int version,
     JsonObject content,

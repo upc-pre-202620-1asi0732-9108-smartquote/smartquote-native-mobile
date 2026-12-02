@@ -29,11 +29,10 @@ class NewRequestPage extends StatefulWidget {
 class _NewRequestPageState extends OperationState<NewRequestPage> {
   final _form = GlobalKey<FormState>();
   late JsonObject? manual = widget.manual;
-  bool get partial => widget.occurrence != null || manual != null;
+  late JsonObject? occurrence = widget.occurrence;
+  bool get partial => occurrence != null || manual != null;
   late final draft = partial
-      ? RequestDraft.fromJson(
-          objectOf((widget.occurrence ?? manual)!['content']),
-        )
+      ? RequestDraft.fromJson(objectOf((occurrence ?? manual)!['content']))
       : widget.existing == null
       ? RequestDraft()
       : RequestDraft.fromJson(widget.existing!.data);
@@ -85,7 +84,34 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
     }
   }
 
+  Future<void> saveOccurrence({bool send = false}) async {
+    final invalid = draft.validateCapture();
+    if (invalid != null) {
+      setState(() => error = ApiFailure(invalid));
+      return;
+    }
+    final requestId = widget.existing!.id;
+    final workflows = widget.services.workflows!;
+    final saved = await perform(() async {
+      final captured = await workflows.captureOccurrenceDraft(
+        requestId,
+        integerOf(occurrence!, 'version'),
+        draft.toJson(partial: true),
+      );
+      occurrence = captured;
+      if (send) {
+        await workflows.submitDraft(requestId, integerOf(captured, 'version'));
+      }
+      return true;
+    });
+    if (saved == true && mounted) Navigator.pop(context, requestId);
+  }
+
   Future<void> submit() async {
+    if (occurrence != null) {
+      await saveOccurrence();
+      return;
+    }
     if (manual != null) {
       await saveManual(send: true);
       return;
@@ -104,7 +130,7 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
       return;
     }
     if (!_form.currentState!.validate()) return;
-    final invalid = partial ? null : draft.validate();
+    final invalid = draft.validate();
     if (invalid != null) {
       setState(() => error = ApiFailure(invalid));
       return;
@@ -120,12 +146,6 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
             'requiredDateOffsetDays': offsetDays,
             'timeZoneId': zone,
           });
-        } else if (partial) {
-          await widget.services.workflows!.captureOccurrenceDraft(
-            widget.existing!.id,
-            integerOf(widget.occurrence!, 'version'),
-            draft.toJson(partial: true),
-          );
         } else {
           // Use the version of the form being edited, not a newer version silently fetched on save.
           await widget.services.workflows!.saveDraft(widget.existing!.id, {
@@ -194,7 +214,7 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
             padding: const EdgeInsets.all(16),
             children: [
               if (busy) const LinearProgressIndicator(),
-              ErrorNotice(error),
+              if (!partial) ErrorNotice(error),
               if (widget.occurrence != null)
                 const Text(
                   'Los cambios se aplican a esta ocurrencia. La programación conserva sus datos.',
@@ -304,7 +324,7 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
               ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: submit,
+                onPressed: busy ? null : submit,
                 child: Text(
                   busy
                       ? 'Guardando…'
@@ -317,6 +337,14 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
                       : 'Registrar solicitud',
                 ),
               ),
+              if (partial) ErrorNotice(error),
+              if (occurrence != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: busy ? null : () => saveOccurrence(send: true),
+                  child: const Text('Enviar solicitud'),
+                ),
+              ],
               if (!widget.recurring &&
                   widget.existing == null &&
                   widget.services.workflows != null) ...[

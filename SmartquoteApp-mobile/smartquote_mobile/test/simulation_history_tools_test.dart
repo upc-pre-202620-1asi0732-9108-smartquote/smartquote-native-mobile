@@ -63,14 +63,17 @@ void main() {
         'baseline': base,
         'canUseVariant': false,
         'issues': [
-          {'message': 'La cantidad ofertada es insuficiente.'},
+          {
+            'requestedItemId': itemId,
+            'message': 'La cantidad ofertada es insuficiente.',
+          },
         ],
       };
       await tester.tap(find.text('Comparar distribuciones'));
       await tester.pumpAndSettle();
       expect(find.text('Combinación con la oferta fijada'), findsNothing);
       expect(
-        find.text('La cantidad ofertada es insuficiente.'),
+        find.text('Alimento: La cantidad ofertada es insuficiente.'),
         findsOneWidget,
       );
       expect(api.calls.every((c) => c.path == path), isTrue);

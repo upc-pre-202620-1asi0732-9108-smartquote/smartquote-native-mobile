@@ -100,6 +100,7 @@ void main() {
       api.responses['/quotations/$quoteId/document/pages/1'] = {
         'documentSha256': 'stored-document-hash',
         'pageNumber': 1,
+        'pageCount': 2,
         'text': '$prefix$source',
       };
       await tester.pumpWidget(
@@ -121,6 +122,7 @@ void main() {
       await tester.ensureVisible(anchor);
       await tester.tap(anchor);
       await tester.pumpAndSettle();
+      expect(find.textContaining('Página 1 de 2'), findsOneWidget);
       final fragment = find.widgetWithText(TextFormField, 'Fragmento exacto');
       await tester.enterText(fragment, 'Texto ajeno a la página');
       await tester.enterText(

@@ -133,17 +133,17 @@ class HttpRequestWorkflowRepository implements RequestWorkflowRepository {
       objectOf(await api.request('/purchase-requests/$requestId/draft'));
 
   @override
-  Future<void> captureOccurrenceDraft(
+  Future<JsonObject> captureOccurrenceDraft(
     String requestId,
     int version,
     JsonObject content,
-  ) async {
+  ) async => objectOf(
     await api.request(
       '/purchase-requests/$requestId/draft/capture',
       method: 'PUT',
       body: {'expectedVersion': version, 'content': content},
-    );
-  }
+    ),
+  );
 
   @override
   Future<void> submitDraft(String requestId, int version) async {

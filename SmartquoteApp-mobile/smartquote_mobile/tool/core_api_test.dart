@@ -6,6 +6,7 @@ import 'package:smartquote_mobile/shared/domain/api_contract.dart';
 import 'package:smartquote_mobile/shared/infrastructure/api_client.dart';
 import 'package:smartquote_mobile/identity_access/infrastructure/http_identity_repository.dart';
 import 'package:smartquote_mobile/supply_requests/infrastructure/http_request_repository.dart';
+import 'package:smartquote_mobile/supply_requests/infrastructure/http_request_workflow_repository.dart';
 import 'package:smartquote_mobile/quotation_intake/infrastructure/http_quotation_repository.dart';
 import 'package:smartquote_mobile/evaluation_simulation/application/criteria_policy.dart';
 import 'package:smartquote_mobile/evaluation_simulation/infrastructure/http_evaluation_repository.dart';
@@ -115,7 +116,39 @@ void main() {
       HttpRequestRepository(manager).create(payload),
       throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 403)),
     );
-    var request = await requests.create(payload);
+    // US-TB09: recover a private draft, persist the edits and submit only once.
+    final drafts = HttpRequestWorkflowRepository(production);
+    final draft = await drafts.createManualDraft({
+      'priority': 'High',
+      'items': [
+        {'description': 'Mobile API integration supply'},
+      ],
+    });
+    final draftId = textOf(draft, 'draftId');
+    expect((await drafts.manualDraft(draftId))['draftId'], draftId);
+    await expectLater(
+      HttpRequestWorkflowRepository(analyst).manualDraft(draftId),
+      throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 403)),
+    );
+    final saved = await drafts.updateManualDraft(
+      draftId,
+      integerOf(draft, 'version'),
+      payload,
+    );
+    final submitted = await drafts.submitManualDraft(
+      draftId,
+      integerOf(saved, 'version'),
+    );
+    final requestId = textOf(submitted, 'requestId');
+    expect(requestId, isNotEmpty);
+    expect(
+      (await drafts.submitManualDraft(
+        draftId,
+        integerOf(saved, 'version'),
+      ))['requestId'],
+      requestId,
+    );
+    var request = await requests.get(requestId);
     expect(request.status, 'Submitted');
     await requests.attach(request, _pdfs.first);
     request = await requests.get(request.id);
@@ -219,6 +252,14 @@ void main() {
       (await evaluations.history(request.id)).any((r) => r.id == run.id),
       true,
     );
+    // US-TB03, US-TB08, US-TB10: historical reads use the stored run identity.
+    final comparison = await HttpEvaluationRepository(manager)
+        .compare(oldRun.id, run.id);
+    expect(comparison['weightsChanged'], isTrue);
+    expect(objectsOf(comparison['suppliers']), isNotEmpty);
+    final workbook = await evaluations.exportComparative(oldRun.id);
+    expect(workbook.take(4), [80, 75, 3, 4]);
+    expect((await orders.approvalOutcome(run.id)).award, isNull);
     // US08/TS04: aprobación, reintento idempotente y detalle normalizado.
     final order = await orders.approve(
       run.id,
@@ -233,6 +274,10 @@ void main() {
       'Test warehouse',
     );
     expect(retry.id, order.id);
+    expect(
+      (await orders.approvalOutcome(run.id)).award!.orders.single.id,
+      order.id,
+    );
     expect(order.data['total'], 100);
     expect((await orders.byRequest(request.id))!.id, order.id);
     final storedOrder = (await orders.get(order.id)).data;

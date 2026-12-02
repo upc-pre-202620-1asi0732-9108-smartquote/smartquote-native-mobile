@@ -281,6 +281,42 @@ void main() {
         isEmpty,
       );
       expect(tester.takeException(), isNull);
+
+      api.responses[route] = {'version': 8, 'content': content};
+      api.responses['$route/capture'] = {'version': 9, 'content': content};
+      final submit = '/purchase-requests/$requestId/submit';
+      api.failures[submit] = const ApiFailure(
+        'Ítem 1, requisito 1: falta el valor esperado.',
+        status: 422,
+      );
+      await tester.tap(find.text('Editar borrador'));
+      await tester.pumpAndSettle();
+      final send = find.text('Enviar solicitud');
+      await tester.scrollUntilVisible(
+        send,
+        280,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+
+      expect(api.calls.last.path, submit);
+      expect(api.calls.last.body, {'expectedVersion': 9});
+      expect(find.text('Guardar borrador sin enviar'), findsOneWidget);
+      expect(
+        find.textContaining('Ítem 1, requisito 1: falta el valor esperado.'),
+        findsOneWidget,
+      );
+      final quantity = find.widgetWithText(TextFormField, 'Cantidad');
+      await tester.scrollUntilVisible(
+        quantity,
+        -250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        double.tryParse(tester.widget<TextFormField>(quantity).initialValue!),
+        800,
+      );
     },
   );
 
