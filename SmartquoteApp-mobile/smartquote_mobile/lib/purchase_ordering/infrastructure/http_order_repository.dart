@@ -37,6 +37,12 @@ class HttpOrderRepository implements OrderRepository {
   }
 
   @override
+  Future<ApprovalOutcome> approvalOutcome(String runId) async =>
+      ApprovalOutcome(
+        objectOf(await api.request('/simulations/$runId/approval-outcome')),
+      );
+
+  @override
   Future<JsonObject> distributedBudget(String runId) async => objectOf(
     await api.request('/simulations/$runId/purchase-award-budget-check'),
   );

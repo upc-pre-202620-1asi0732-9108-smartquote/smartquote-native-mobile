@@ -30,11 +30,25 @@ class PurchaseAward {
   bool get distributed => summary['mode'] == 'DistributedByItem';
 }
 
+class ApprovalOutcome {
+  ApprovalOutcome(this.data);
+  final JsonObject data;
+
+  bool get issued => data['status'] == 'Issued';
+  PurchaseAward? get award => issued
+      ? PurchaseAward({
+          'award': {...objectOf(data['award']), 'mode': data['mode']},
+          'orders': data['orders'],
+        })
+      : null;
+}
+
 abstract interface class OrderRepository {
   Future<PurchaseOrder?> byRequest(String requestId);
   Future<PurchaseOrder?> bySimulation(String runId);
   Future<PurchaseOrder> get(String id);
   Future<PurchaseAward?> awardByRequest(String requestId);
+  Future<ApprovalOutcome> approvalOutcome(String runId);
   Future<JsonObject> distributedBudget(String runId);
   Future<PurchaseAward> approveDistributed(String runId, JsonObject decision);
   Future<PurchaseOrder> approve(

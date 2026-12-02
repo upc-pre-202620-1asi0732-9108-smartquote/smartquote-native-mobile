@@ -37,7 +37,7 @@ jobs:
         run: flutter test
       - name: Build debug APK
         run: flutter build apk --debug
-          --dart-define=API_BASE_URL=https://smartquote-api-h8czffe5b4dtg6d7.chilecentral-01.azurewebsites.net
+          --dart-define=API_BASE_URL=https://13.185.174.32
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

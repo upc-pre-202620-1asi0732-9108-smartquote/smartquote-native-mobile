@@ -11,6 +11,7 @@ import '../domain/purchase_order.dart';
 import '../domain/corporate_profile.dart';
 import '../domain/ordering_policies.dart';
 import 'management_page.dart';
+import 'approval_recovery_dialog.dart';
 
 class OrderPanel extends StatefulWidget {
   const OrderPanel({
@@ -181,6 +182,22 @@ class _OrderPanelState extends OperationState<OrderPanel> {
 
   Future<void> load() async {
     await perform(fetch);
+  }
+
+  Future<void> recoverApproval() async {
+    final history = await perform(
+      () => widget.services.evaluations.history(widget.request.id),
+    );
+    if (history == null || !mounted || !widget.active) return;
+    final existingRun = textOf(order?.data ?? {}, 'simulationRunId');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => ApprovalRecoveryDialog(
+        repository: widget.services.orders,
+        runs: history,
+        initialRunId: existingRun.isEmpty ? run?.id : existingRun,
+      ),
+    );
   }
 
   Future<void> approval() async {
@@ -362,6 +379,12 @@ class _OrderPanelState extends OperationState<OrderPanel> {
           ),
         ],
       ),
+      if (widget.services.auth.session?.manager == true)
+        OutlinedButton.icon(
+          onPressed: busy ? null : recoverApproval,
+          icon: const Icon(Icons.receipt_long_outlined),
+          label: const Text('Recuperar una aprobación'),
+        ),
       if (policies != null && budget != null) budgetCard(budget!),
       if (distributedAward)
         const Text('Consulta las órdenes en la pestaña Compra distribuida.')

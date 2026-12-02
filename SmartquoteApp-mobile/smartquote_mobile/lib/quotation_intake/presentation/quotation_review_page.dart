@@ -7,6 +7,7 @@ import '../../shared/presentation/ui.dart';
 import '../../shared/presentation/form_dialog.dart';
 import '../../supply_requests/domain/purchase_request.dart';
 import '../domain/quotation.dart';
+import 'quotation_evidence_dialog.dart';
 
 class QuotationReviewPage extends StatefulWidget {
   const QuotationReviewPage({
@@ -69,22 +70,53 @@ class _QuotationReviewPageState extends OperationState<QuotationReviewPage> {
     });
   }
 
-  Future<void> correct(JsonObject field) async {
-    final result = await dataDialog(
-      context,
-      'Verificar: ${fieldTitle(textOf(field, 'fieldPath'))}',
-      [
-        ('value', 'Valor verificado', textOf(field, 'currentValue')),
-        ('reason', 'Motivo y evidencia de la corrección', ''),
-      ],
-    );
-    if (result == null) return;
+  Future<void> correct(JsonObject field, {bool anchor = false}) async {
+    final viewedQuote = quote!;
+    final title = fieldTitle(textOf(field, 'fieldPath'));
+    final initial = textOf(field, 'currentValue');
+    final page = integerOf(field, 'sourcePageNumber');
+    final result = anchor
+        ? await showDialog<JsonObject>(
+            context: context,
+            builder: (_) => QuotationEvidenceDialog(
+              repository: widget.services.quotations,
+              quoteId: viewedQuote.id,
+              fieldTitle: title,
+              initialValue: initial,
+              initialPage: page > 0 ? page : 1,
+            ),
+          )
+        : await dataDialog(context, 'Verificar: $title', [
+            ('value', 'Valor verificado', initial),
+            ('reason', 'Motivo y evidencia de la corrección', ''),
+          ]);
+    if (result == null || !mounted) return;
     await perform(() async {
       await widget.services.quotations.correct(
-        quote!,
+        viewedQuote,
         textOf(field, 'fieldId'),
-        result['value']!,
-        result['reason']!,
+        textOf(result, 'value'),
+        textOf(result, 'reason'),
+        evidence: result['evidence'] as JsonObject?,
+      );
+      await fetch();
+    });
+  }
+
+  Future<void> resolveConflict(JsonObject field, JsonObject candidate) async {
+    final viewedQuote = quote!;
+    final values = await dataDialog(
+      context,
+      'Elegir ${textOf(candidate, 'value')}',
+      [('reason', 'Motivo de la elección', '')],
+    );
+    if (values == null || !mounted) return;
+    await perform(() async {
+      await widget.services.quotations.resolveConflict(
+        viewedQuote,
+        textOf(field, 'fieldId'),
+        textOf(candidate, 'id'),
+        values['reason']!,
       );
       await fetch();
     });
@@ -353,16 +385,51 @@ class _QuotationReviewPageState extends OperationState<QuotationReviewPage> {
       ),
       SelectableText(textOf(f, 'sourceTextReference')),
       Text('Original: ${textOf(f, 'originalValue')}'),
+      if (f['hasPendingConflict'] == true)
+        const Text(
+          'Conflicto pendiente. Elige un valor respaldado por el PDF para continuar.',
+        ),
+      for (final candidate in objectsOf(f['candidates'])) ...[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            '${textOf(candidate, 'value')}${f['selectedCandidateId'] == candidate['id'] ? ' · Elegido' : ''}',
+          ),
+          subtitle: SelectableText(evidenceLabel(candidate['evidence'])),
+          trailing:
+              f['hasPendingConflict'] == true &&
+                  quote!.status == 'RequiresVerification'
+              ? TextButton(
+                  onPressed: busy ? null : () => resolveConflict(f, candidate),
+                  child: const Text('Elegir valor'),
+                )
+              : null,
+        ),
+      ],
       if (quote!.status == 'RequiresVerification' &&
-          Quotation.editable(textOf(f, 'fieldPath')))
+          f['hasPendingConflict'] != true &&
+          Quotation.editable(textOf(f, 'fieldPath'))) ...[
+        TextButton(
+          onPressed: busy ? null : () => correct(f, anchor: true),
+          child: const Text('Corregir con fragmento del PDF'),
+        ),
         TextButton(
           onPressed: busy ? null : () => correct(f),
-          child: const Text('Verificar / corregir con evidencia'),
+          child: const Text('Verificar / corregir'),
         ),
-      for (final c in objectsOf(f['corrections']))
+      ],
+      for (final c in objectsOf(f['corrections'])) ...[
         Text(
           'Corrección: ${textOf(c, 'previousValue')} → ${textOf(c, 'correctedValue')} · ${textOf(c, 'reason')} · ${dateLabel(textOf(c, 'correctedAt'), time: true)}',
         ),
+        if (c['evidence'] is Map) SelectableText(evidenceLabel(c['evidence'])),
+      ],
     ],
   );
+
+  String evidenceLabel(dynamic data) {
+    if (data is! Map) return 'Origen de PDF sin registrar';
+    final evidence = objectOf(data);
+    return 'Página ${evidence['pageNumber']} · ${textOf(evidence, 'fragment')}';
+  }
 }

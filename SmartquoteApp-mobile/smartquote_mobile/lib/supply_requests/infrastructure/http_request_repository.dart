@@ -57,6 +57,8 @@ class HttpRequestRepository implements RequestRepository {
     PurchaseRequest request,
     String analystId, {
     String? reason,
+    String? nextStep,
+    String? contextNote,
   }) async => PurchaseRequest(
     objectOf(
       await api.request(
@@ -65,6 +67,8 @@ class HttpRequestRepository implements RequestRepository {
         body: {
           'analystId': analystId,
           'reason': reason?.trim(),
+          if (nextStep != null) 'nextStep': nextStep.trim(),
+          if (contextNote != null) 'contextNote': contextNote.trim(),
           'expectedVersion': request.version,
         },
       ),

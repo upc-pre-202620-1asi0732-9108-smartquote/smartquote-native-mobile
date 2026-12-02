@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartquote_mobile/app/request_workspace.dart';
 import 'package:smartquote_mobile/app/services.dart';
 import 'package:smartquote_mobile/identity_access/domain/session.dart';
 import 'package:smartquote_mobile/shared/domain/api_contract.dart';
@@ -9,6 +10,7 @@ import 'package:smartquote_mobile/supply_requests/application/request_draft.dart
 import 'package:smartquote_mobile/supply_requests/presentation/clarifications_panel.dart';
 import 'package:smartquote_mobile/supply_requests/presentation/recurring_requests_page.dart';
 import 'package:smartquote_mobile/supply_requests/presentation/new_request_page.dart';
+import 'package:smartquote_mobile/supply_requests/presentation/request_list_page.dart';
 import 'package:smartquote_mobile/supply_requests/domain/purchase_request.dart';
 import 'package:smartquote_mobile/quotation_intake/presentation/expiry_alerts_page.dart';
 
@@ -44,7 +46,7 @@ JsonObject clarificationFixture({String status = 'Pending'}) => {
 
 void main() {
   testWidgets(
-    'US15 E3 — explicit specification confirmation retains mandatory rule and both versions',
+    'US-TB01 — specialist proposes a value without applying a revision',
     (tester) async {
       final api = TestApi();
       final s = workflowServices(api);
@@ -53,7 +55,7 @@ void main() {
       api.responses['/technical-clarifications'] = [
         clarificationFixture(status: 'Answered'),
       ];
-      api.responses['/technical-clarifications/$fieldId/requirement-revisions'] =
+      api.responses['/technical-clarifications/$fieldId/requirement-proposals'] =
           {};
       await tester.pumpWidget(
         MaterialApp(
@@ -61,16 +63,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Revisar especificación'));
-      await tester.tap(find.text('Revisar especificación'));
+      await tester.ensureVisible(find.text('Proponer corrección'));
+      await tester.tap(find.text('Proponer corrección'));
       await tester.pumpAndSettle();
-      expect(find.text('Confirmar nueva especificación'), findsOneWidget);
+      expect(find.text('Proponer corrección técnica'), findsOneWidget);
+      expect(find.textContaining('Especificación vigente:'), findsOneWidget);
       expect(
         api.calls.where((c) => c.path.endsWith('/requirement-revisions')),
         isEmpty,
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Valor esperado'),
+        find.widgetWithText(TextFormField, 'Valor propuesto'),
         '21',
       );
       await tester.ensureVisible(
@@ -80,24 +83,87 @@ void main() {
         find.widgetWithText(TextFormField, 'Justificación del cambio'),
         'Especificación confirmada por producción.',
       );
-      await tester.tap(find.text('Confirmar cambio'));
+      await tester.tap(find.text('Enviar propuesta'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       final body =
           api.calls
-                  .where((c) => c.path.endsWith('/requirement-revisions'))
+                  .where((c) => c.path.endsWith('/requirement-proposals'))
                   .single
                   .body
               as Map;
       expect(body['expectedClarificationVersion'], 2);
       expect(body['expectedRequestVersion'], 3);
-      expect(body['specification']['expectedValue'], '21');
-      expect(body['specification']['isMandatory'], true);
+      expect(body['expectedValue'], '21');
+      expect(body.containsKey('specification'), isFalse);
+      expect(
+        api.calls.where(
+          (c) =>
+              c.method == 'POST' && c.path.endsWith('/requirement-revisions'),
+        ),
+        isEmpty,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('US-TB01 — manager decides using the visible proposal version', (
+    tester,
+  ) async {
+    final api = TestApi(role: 'PurchaseManager');
+    final services = workflowServices(api);
+    addTearDown(services.auth.dispose);
+    services.auth.session = Session.fromJson(sessionFixture(api.role));
+    final current = {
+      'operator': 'GreaterThanOrEqual',
+      'expectedValue': '20',
+      'unitOfMeasure': '%',
+    };
+    final proposalsPath =
+        '/technical-clarifications/$fieldId/requirement-proposals';
+    api.responses['/purchase-requests/$requestId/clarifications'] = [
+      clarificationFixture(status: 'Answered'),
+    ];
+    api.responses['/purchase-requests/$requestId/requirement-revisions'] = [];
+    api.responses[proposalsPath] = [
+      {
+        'id': 'proposal-one',
+        'status': 'Pending',
+        'previous': current,
+        'proposed': {...current, 'expectedValue': '21'},
+        'version': 4,
+        'reason': 'Confirmación de producción.',
+      },
+    ];
+    api.responses['$proposalsPath/proposal-one/decision'] = {};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClarificationsPanel(services: services, requestId: requestId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver propuestas técnicas'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Valor base:'), findsOneWidget);
+    expect(find.textContaining('21 %'), findsOneWidget);
+    await tester.tap(find.text('Aceptar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Motivo de la decisión'),
+      'Validado para el lote.',
+    );
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final decision = api.calls.singleWhere((c) => c.path.endsWith('/decision'));
+    expect(decision.body, {
+      'decision': 'Accept',
+      'reason': 'Validado para el lote.',
+      'expectedVersion': 4,
+    });
+  });
   testWidgets(
     'US16 E2 E3 — editing and saving a generated draft never automatically submits it',
     (tester) async {
@@ -145,6 +211,192 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets(
+    'US-TB02 — captures only the occurrence using its viewed version',
+    (tester) async {
+      final api = TestApi()..status = 'Draft';
+      final services = workflowServices(api);
+      addTearDown(services.auth.dispose);
+      services.auth.session = Session.fromJson(sessionFixture(api.role));
+      final route = '/purchase-requests/$requestId/draft';
+      api.responses[route] = {
+        'version': 7,
+        'content': {
+          'requiredDate': null,
+          'priority': 'Normal',
+          'items': [
+            {
+              'description': 'Alimento',
+              'quantity': 1000,
+              'unitOfMeasure': 'kg',
+              'requirements': [
+                {'name': 'Proteína', 'operator': 'GreaterThanOrEqual'},
+              ],
+            },
+          ],
+        },
+      };
+      api.responses['$route/capture'] = {};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RequestWorkspace(services: services, requestId: requestId),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Editar borrador'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sin fecha'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Cantidad'),
+        '800',
+      );
+      await tester.scrollUntilVisible(
+        find.text('Guardar borrador sin enviar'),
+        280,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Guardar borrador sin enviar'));
+      await tester.pumpAndSettle();
+
+      expect(
+        api.calls.where((call) => call.path == route).single.method,
+        'GET',
+      );
+      final update = api.calls
+          .where((call) => call.path == '$route/capture')
+          .single;
+      expect(update.method, 'PUT');
+      final payload = objectOf(update.body);
+      expect(payload['expectedVersion'], 7);
+      final content = objectOf(payload['content']);
+      expect(content['requiredDate'], isNull);
+      final editedItem = objectsOf(content['items']).single;
+      expect(editedItem['quantity'], 800);
+      expect(objectsOf(editedItem['requirements']).single['expectedValue'], '');
+      expect(api.calls.where((call) => call.path.endsWith('/submit')), isEmpty);
+      expect(
+        api.calls.where(
+          (call) => call.path.contains('/recurring-request-schedules'),
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('US-TB09 — resumes a private draft before explicit submission', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final api = TestApi();
+    final services = workflowServices(api);
+    addTearDown(services.auth.dispose);
+    services.auth.session = Session.fromJson(sessionFixture(api.role));
+    const collection = '/purchase-request-drafts';
+    const draftId = 'draft-one';
+    const draftRoute = '$collection/$draftId';
+    final capture = {
+      'draftId': draftId,
+      'version': 1,
+      'updatedAt': '2026-12-01T15:00:00Z',
+      'content': {
+        'requiredDate': '2026-12-12',
+        'priority': 'Normal',
+        'items': [
+          {
+            'description': 'Alimento para pollos',
+            'quantity': 800,
+            'unitOfMeasure': 'kg',
+            'requirements': [
+              {
+                'name': 'Proteína',
+                'operator': 'Equals',
+                'expectedValue': null,
+                'isMandatory': true,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    api.responses[collection] = capture;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: RequestListPage(services: services)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nueva solicitud'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Descripción'),
+      'Alimento para pollos',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Guardar borrador privado'),
+      280,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Guardar borrador privado'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar borrador privado'));
+    await tester.pumpAndSettle();
+    final create = api.calls.where((entry) => entry.path == collection).single;
+    expect(create.method, 'POST');
+    expect(
+      objectsOf(objectOf(create.body)['items']).single['quantity'],
+      isNull,
+    );
+    expect(api.calls.where((entry) => entry.path.endsWith('/submit')), isEmpty);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    api.responses[collection] = [capture];
+    api.responses[draftRoute] = capture;
+    await tester.tap(find.text('Mis borradores privados'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alimento para pollos'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(TextFormField, 'Alimento para pollos'),
+      findsOneWidget,
+    );
+    final expected = find.widgetWithText(TextFormField, 'Valor esperado');
+    await tester.scrollUntilVisible(
+      expected,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(expected, '20');
+    api.responses[draftRoute] = {...capture, 'version': 2};
+    api.responses['$draftRoute/submit'] = requestFixture();
+    await tester.scrollUntilVisible(
+      find.text('Enviar solicitud'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Enviar solicitud'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enviar solicitud'));
+    await tester.pumpAndSettle();
+    final update = api.calls
+        .where((entry) => entry.path == draftRoute && entry.method == 'PUT')
+        .single;
+    final updateBody = objectOf(update.body);
+    expect(updateBody['expectedVersion'], 1);
+    final updated = objectsOf(objectOf(updateBody['content'])['items']).single;
+    expect(objectsOf(updated['requirements']).single['expectedValue'], '20');
+    expect(
+      api.calls
+          .where((entry) => entry.path == '$draftRoute/submit')
+          .single
+          .body,
+      {'expectedVersion': 2},
+    );
+    expect(find.byType(RequestWorkspace), findsOneWidget);
+  });
+
   testWidgets('US16 E1 — invalid recurrence is rejected before HTTP', (
     tester,
   ) async {

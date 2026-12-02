@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -62,6 +64,7 @@ class ApiClient implements ApiGateway, SessionTransport {
     bool authenticated = true,
     String? idempotencyKey,
     Duration? timeout,
+    bool binary = false,
     void Function(int sent, int total)? onSendProgress,
   }) async {
     if (authenticated && accessToken == null) {
@@ -74,8 +77,10 @@ class ApiClient implements ApiGateway, SessionTransport {
       options: Options(
         method: method,
         receiveTimeout: timeout ?? const Duration(seconds: 45),
+        responseType: binary ? ResponseType.bytes : ResponseType.json,
         headers: {
           if (authenticated) 'Authorization': 'Bearer $accessToken',
+          if (binary) 'Accept': '*/*',
           'Idempotency-Key': ?idempotencyKey,
         },
       ),
@@ -124,11 +129,33 @@ class ApiClient implements ApiGateway, SessionTransport {
 
   static ApiFailure failureFrom(DioException error) {
     final status = error.response?.statusCode ?? 0;
-    final raw = error.response?.data;
+    var raw = error.response?.data;
+    if (raw is List<int>) {
+      try {
+        raw = jsonDecode(utf8.decode(raw));
+      } on FormatException {
+        raw = null;
+      }
+    }
     final problem = raw is Map ? objectOf(raw) : <String, dynamic>{};
+    final code = textOf(problem, 'code');
+    final draftField = RegExp(r'^items\[(\d+)\](?:\.requirements\[(\d+)\])?');
     final fields = problem['errors'] is Map
-        ? (problem['errors'] as Map).values
-              .expand((v) => v is List ? v : [v])
+        ? (problem['errors'] as Map).entries
+              .expand((entry) {
+                final value = entry.value;
+                final messages = value is List ? value : [value];
+                final position = code == 'invalid_request_draft'
+                    ? draftField.firstMatch(entry.key.toString())
+                    : null;
+                if (position == null) return messages;
+                final item = int.parse(position[1]!) + 1;
+                final requirement = position[2];
+                final label = requirement == null
+                    ? 'Ítem $item'
+                    : 'Ítem $item, requisito ${int.parse(requirement) + 1}';
+                return messages.map((message) => '$label: $message');
+              })
               .join(' ')
         : '';
     final fallback = switch (status) {
@@ -151,7 +178,7 @@ class ApiClient implements ApiGateway, SessionTransport {
     return ApiFailure(
       detail.isEmpty ? fallback : detail,
       status: status,
-      code: textOf(problem, 'code'),
+      code: code,
       traceId: textOf(problem, 'traceId'),
     );
   }

@@ -13,22 +13,83 @@ class NewRequestPage extends StatefulWidget {
     required this.services,
     this.existing,
     this.recurring = false,
-  });
+    this.occurrence,
+    this.manual,
+  }) : assert(occurrence == null || (existing != null && !recurring)),
+       assert(manual == null || (existing == null && !recurring));
   final Services services;
   final PurchaseRequest? existing;
   final bool recurring;
+  final JsonObject? occurrence;
+  final JsonObject? manual;
   @override
   State<NewRequestPage> createState() => _NewRequestPageState();
 }
 
 class _NewRequestPageState extends OperationState<NewRequestPage> {
   final _form = GlobalKey<FormState>();
-  late final draft = widget.existing == null
+  late JsonObject? manual = widget.manual;
+  bool get partial => widget.occurrence != null || manual != null;
+  late final draft = partial
+      ? RequestDraft.fromJson(
+          objectOf((widget.occurrence ?? manual)!['content']),
+        )
+      : widget.existing == null
       ? RequestDraft()
       : RequestDraft.fromJson(widget.existing!.data);
   int intervalDays = 7, offsetDays = 2;
   String zone = 'America/Lima';
+
+  Future<void> saveManual({bool send = false}) async {
+    final invalid = draft.validateCapture();
+    if (invalid != null) {
+      setState(() => error = ApiFailure(invalid));
+      return;
+    }
+    final workflows = widget.services.workflows!;
+    final content = draft.toJson(partial: true);
+    final done = await perform(() async {
+      final previous = manual;
+      JsonObject saved;
+      if (previous == null) {
+        saved = await workflows.createManualDraft(content);
+      } else {
+        final id = textOf(previous, 'draftId');
+        try {
+          saved = await workflows.updateManualDraft(
+            id,
+            integerOf(previous, 'version'),
+            content,
+          );
+        } on ApiFailure catch (failure) {
+          if (!send || failure.status != 409) rethrow;
+          final current = await workflows.manualDraft(id);
+          final submitted = textOf(current, 'requestId');
+          if (submitted.isEmpty) rethrow;
+          return submitted;
+        }
+      }
+      manual = saved;
+      if (!send) return '';
+      saved = await workflows.submitManualDraft(
+        textOf(saved, 'draftId'),
+        integerOf(saved, 'version'),
+      );
+      return textOf(saved, 'requestId');
+    });
+    if (!mounted || done == null) return;
+    if (send && done.isNotEmpty) {
+      Navigator.pop(context, done);
+    } else if (!send) {
+      notice('Borrador privado guardado.');
+    }
+  }
+
   Future<void> submit() async {
+    if (manual != null) {
+      await saveManual(send: true);
+      return;
+    }
     if (widget.recurring &&
         (intervalDays < 1 ||
             intervalDays > 3650 ||
@@ -43,7 +104,7 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
       return;
     }
     if (!_form.currentState!.validate()) return;
-    final invalid = draft.validate();
+    final invalid = partial ? null : draft.validate();
     if (invalid != null) {
       setState(() => error = ApiFailure(invalid));
       return;
@@ -54,11 +115,17 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
           final body = draft.toJson()..remove('requiredDate');
           await widget.services.workflows!.createSchedule({
             ...body,
-            'startDate': draft.requiredDate.toIso8601String().substring(0, 10),
+            'startDate': draft.requiredDate!.toIso8601String().substring(0, 10),
             'intervalDays': intervalDays,
             'requiredDateOffsetDays': offsetDays,
             'timeZoneId': zone,
           });
+        } else if (partial) {
+          await widget.services.workflows!.captureOccurrenceDraft(
+            widget.existing!.id,
+            integerOf(widget.occurrence!, 'version'),
+            draft.toJson(partial: true),
+          );
         } else {
           // Use the version of the form being edited, not a newer version silently fetched on save.
           await widget.services.workflows!.saveDraft(widget.existing!.id, {
@@ -95,11 +162,14 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
       onChanged: change,
       validator: numeric
           ? (v) {
+              if (partial && (v ?? '').trim().isEmpty) return null;
               final parsed = double.tryParse((v ?? '').replaceAll(',', '.'));
               return parsed == null || !parsed.isFinite || parsed <= 0
                   ? 'Ingresa una cantidad mayor a cero.'
                   : null;
             }
+          : partial
+          ? null
           : requiredValue,
     ),
   );
@@ -111,7 +181,7 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
         title: Text(
           widget.recurring
               ? 'Programar solicitudes'
-              : widget.existing != null
+              : widget.existing != null || manual != null
               ? 'Editar borrador'
               : 'Nueva solicitud',
         ),
@@ -125,6 +195,14 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
             children: [
               if (busy) const LinearProgressIndicator(),
               ErrorNotice(error),
+              if (widget.occurrence != null)
+                const Text(
+                  'Los cambios se aplican a esta ocurrencia. La programación conserva sus datos.',
+                ),
+              if (manual != null)
+                const Text(
+                  'Este borrador es privado. Adquisiciones lo recibe al enviar la solicitud.',
+                ),
               const Text(
                 'Registra lo que la granja necesita; no se inventan requisitos ni datos del proveedor.',
               ),
@@ -139,18 +217,25 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
                           : 'Fecha requerida',
                     ),
                     subtitle: Text(
-                      dateLabel(draft.requiredDate.toIso8601String()),
+                      draft.requiredDate == null
+                          ? 'Sin fecha'
+                          : dateLabel(draft.requiredDate!.toIso8601String()),
                     ),
                     trailing: const Icon(Icons.calendar_month),
                     onTap: () async {
                       final now = DateUtils.dateOnly(DateTime.now());
+                      final currentDate = draft.requiredDate ?? now;
+                      final lastDate = now.add(const Duration(days: 730));
+                      final initialDate = currentDate.isBefore(now)
+                          ? now
+                          : currentDate.isAfter(lastDate)
+                          ? lastDate
+                          : currentDate;
                       final value = await showDatePicker(
                         context: context,
-                        initialDate: draft.requiredDate.isBefore(now)
-                            ? now
-                            : draft.requiredDate,
+                        initialDate: initialDate,
                         firstDate: now,
-                        lastDate: now.add(const Duration(days: 730)),
+                        lastDate: lastDate,
                       );
                       if (value != null) {
                         setState(() => draft.requiredDate = value);
@@ -227,9 +312,20 @@ class _NewRequestPageState extends OperationState<NewRequestPage> {
                       ? 'Guardar programación'
                       : widget.existing != null
                       ? 'Guardar borrador sin enviar'
+                      : manual != null
+                      ? 'Enviar solicitud'
                       : 'Registrar solicitud',
                 ),
               ),
+              if (!widget.recurring &&
+                  widget.existing == null &&
+                  widget.services.workflows != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: busy ? null : () => saveManual(),
+                  child: const Text('Guardar borrador privado'),
+                ),
+              ],
               const SizedBox(height: 16),
               const Text(
                 'Después del registro puedes añadir un PDF o una imagen de sustento desde el detalle de la solicitud.',

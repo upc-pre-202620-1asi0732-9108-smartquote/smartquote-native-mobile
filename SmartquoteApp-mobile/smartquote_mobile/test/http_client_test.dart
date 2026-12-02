@@ -6,6 +6,8 @@ import 'package:smartquote_mobile/shared/infrastructure/api_client.dart';
 import 'package:smartquote_mobile/shared/domain/api_contract.dart';
 import 'package:smartquote_mobile/identity_access/infrastructure/http_identity_repository.dart';
 import 'package:smartquote_mobile/identity_access/application/session_controller.dart';
+import 'package:smartquote_mobile/evaluation_simulation/domain/evaluation.dart';
+import 'package:smartquote_mobile/evaluation_simulation/infrastructure/http_evaluation_repository.dart';
 
 import 'support/fixtures.dart';
 
@@ -55,6 +57,12 @@ void main() {
         expect(body, contains('filename="cotizacion.pdf"'));
         expect(body, contains('name="expectedVersion"'));
         request.response.write(jsonEncode({'ok': true}));
+      } else if (path.endsWith('/comparative-export')) {
+        request.response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          comparativeWorkbookMime,
+        );
+        request.response.add([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff]);
       } else {
         request.response.statusCode = 422;
         request.response.write(
@@ -87,6 +95,9 @@ void main() {
       ),
     );
     expect(uploadType, 'multipart/form-data');
+    final excel = await HttpEvaluationRepository(client)
+        .exportComparative(runId);
+    expect(excel, [0x50, 0x4b, 0x03, 0x04, 0x00, 0xff]);
     await expectLater(
       client.request('/bad', method: 'POST'),
       throwsA(

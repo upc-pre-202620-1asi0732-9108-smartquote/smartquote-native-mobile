@@ -15,9 +15,11 @@ class RequirementDraft {
 class ItemDraft {
   String description = '', quantity = '', unit = '';
   final requirements = <RequirementDraft>[RequirementDraft()];
-  JsonObject toJson() => {
+  JsonObject toJson({bool partial = false}) => {
     'description': description.trim(),
-    'quantity': double.parse(quantity.replaceAll(',', '.')),
+    'quantity': partial && quantity.trim().isEmpty
+        ? null
+        : double.parse(quantity.replaceAll(',', '.')),
     'unitOfMeasure': unit.trim(),
     'requirements': requirements.map((r) => r.toJson()).toList(),
   };
@@ -27,33 +29,46 @@ class RequestDraft {
   RequestDraft();
   factory RequestDraft.fromJson(JsonObject data) {
     final draft = RequestDraft();
-    draft.requiredDate = DateTime.parse(textOf(data, 'requiredDate'));
-    draft.priority = textOf(data, 'priority');
+    draft.requiredDate = DateTime.tryParse(textOf(data, 'requiredDate'));
+    draft.priority = data['priority'] as String? ?? 'Normal';
     draft.items.clear();
     for (final value in objectsOf(data['items'])) {
       final item = ItemDraft()
         ..description = textOf(value, 'description')
-        ..quantity = '${value['quantity']}'
+        ..quantity = textOf(value, 'quantity')
         ..unit = textOf(value, 'unitOfMeasure');
       item.requirements.clear();
       for (final r in objectsOf(value['requirements'])) {
         item.requirements.add(
           RequirementDraft()
             ..name = textOf(r, 'name')
-            ..operator = textOf(r, 'operator')
+            ..operator = r['operator'] as String? ?? 'Equals'
             ..expectedValue = textOf(r, 'expectedValue')
             ..unit = textOf(r, 'unitOfMeasure')
-            ..mandatory = r['isMandatory'] == true,
+            ..mandatory = r['isMandatory'] as bool? ?? true,
         );
       }
       draft.items.add(item);
     }
     return draft;
   }
-  DateTime requiredDate = DateTime.now().add(const Duration(days: 7));
+  DateTime? requiredDate = DateTime.now().add(const Duration(days: 7));
   String priority = 'Normal';
   final items = <ItemDraft>[ItemDraft()];
+
+  String? validateCapture() {
+    for (final (index, item) in items.indexed) {
+      if (item.quantity.trim().isEmpty) continue;
+      final quantity = double.tryParse(item.quantity.replaceAll(',', '.'));
+      if (quantity == null || !quantity.isFinite || quantity <= 0) {
+        return 'Ítem ${index + 1}: ingresa una cantidad mayor a cero o deja el campo vacío.';
+      }
+    }
+    return null;
+  }
+
   String? validate() {
+    if (requiredDate == null) return 'Selecciona la fecha requerida.';
     if (items.isEmpty) return 'Agrega al menos un ítem.';
     for (final item in items) {
       final quantity = double.tryParse(item.quantity.replaceAll(',', '.'));
@@ -88,9 +103,9 @@ class RequestDraft {
     return null;
   }
 
-  JsonObject toJson() => {
-    'requiredDate': requiredDate.toIso8601String().substring(0, 10),
+  JsonObject toJson({bool partial = false}) => {
+    'requiredDate': requiredDate?.toIso8601String().substring(0, 10),
     'priority': priority,
-    'items': items.map((i) => i.toJson()).toList(),
+    'items': items.map((i) => i.toJson(partial: partial)).toList(),
   };
 }
