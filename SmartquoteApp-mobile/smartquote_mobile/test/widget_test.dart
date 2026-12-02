@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Simulation;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartquote_mobile/main.dart';
 import 'package:smartquote_mobile/shared/domain/api_contract.dart';
@@ -228,6 +229,36 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('Sign-in title and email label fit a narrow screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(220, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final services = testServices(TestApi());
+    addTearDown(services.auth.dispose);
+
+    await tester.pumpWidget(SmartQuoteApp(services: services));
+
+    final formBounds = tester.getRect(find.byType(Form));
+    for (final text in ['SmartQuote', 'Correo electrónico']) {
+      final finder = find.text(text);
+      final paragraph = tester.renderObject<RenderParagraph>(finder);
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: text.length),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse, reason: text);
+      expect(boxes.map((box) => box.top).toSet(), hasLength(1), reason: text);
+      final left = paragraph.localToGlobal(boxes.first.toRect().topLeft).dx;
+      final right = paragraph.localToGlobal(boxes.last.toRect().topRight).dx;
+      expect(left, greaterThanOrEqualTo(formBounds.left - 1), reason: text);
+      expect(right, lessThanOrEqualTo(formBounds.right + 1), reason: text);
+    }
+    expect(tester.takeException(), isNull);
+  });
   // TS02 E3: Manager and analyst destinations use actual server roles.
   testWidgets(
     'TS02 E3 — Manager and analyst destinations use actual server roles',
