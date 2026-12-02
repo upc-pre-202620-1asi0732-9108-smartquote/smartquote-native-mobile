@@ -21,7 +21,7 @@ void main() {
   final api = ApiClient(
     const String.fromEnvironment(
       'API_BASE_URL',
-      defaultValue: 'http://localhost:8080',
+      defaultValue: 'https://13.185.174.32',
     ),
   );
   final auth = SessionController(HttpIdentityRepository(api), api);
