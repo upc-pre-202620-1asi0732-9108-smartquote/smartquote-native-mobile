@@ -8,7 +8,7 @@ Para ejecutarlo:
 ```powershell
 Set-Location E:\smartquote-native-mobile\SmartquoteApp-mobile\smartquote_mobile
 flutter pub get
-flutter run -d chrome --web-port 5173 --dart-define=API_BASE_URL=https://smartquote-api-h8czffe5b4dtg6d7.chilecentral-01.azurewebsites.net
+flutter run -d chrome --web-port 5173 --dart-define=API_BASE_URL=https://13.185.174.32
 ```
 
 Iniciar sesión con la cuenta del backend, sin pegar JWT. Si el puerto 5173 está ocupado, seguir la indicación de puerto/CORS del README del proyecto.
