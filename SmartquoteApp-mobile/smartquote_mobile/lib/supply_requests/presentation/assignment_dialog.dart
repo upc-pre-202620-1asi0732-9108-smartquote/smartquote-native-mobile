@@ -5,6 +5,13 @@ import '../../shared/presentation/operation_state.dart';
 import '../../shared/presentation/ui.dart';
 import '../domain/purchase_request.dart';
 
+typedef AssignmentSelection = ({
+  String analystId,
+  String? reason,
+  String? nextStep,
+  String? contextNote,
+});
+
 class AssignmentDialog extends StatefulWidget {
   const AssignmentDialog({
     super.key,
@@ -23,6 +30,8 @@ class _AssignmentDialogState extends OperationState<AssignmentDialog> {
   static const pageSize = 20;
   final form = GlobalKey<FormState>();
   final reason = TextEditingController();
+  final nextStep = TextEditingController();
+  final contextNote = TextEditingController();
   List<JsonObject> analysts = [];
   String? selected;
   int page = 1;
@@ -38,6 +47,8 @@ class _AssignmentDialogState extends OperationState<AssignmentDialog> {
   @override
   void dispose() {
     reason.dispose();
+    nextStep.dispose();
+    contextNote.dispose();
     super.dispose();
   }
 
@@ -111,7 +122,7 @@ class _AssignmentDialogState extends OperationState<AssignmentDialog> {
                   ),
                 ],
               ),
-            if (reassigning)
+            if (reassigning) ...[
               TextFormField(
                 controller: reason,
                 decoration: fieldDecoration('Motivo de la reasignación'),
@@ -119,6 +130,21 @@ class _AssignmentDialogState extends OperationState<AssignmentDialog> {
                 maxLength: 2000,
                 maxLines: 3,
               ),
+              TextFormField(
+                controller: nextStep,
+                decoration: fieldDecoration('Siguiente paso'),
+                validator: requiredValue,
+                maxLength: 500,
+                maxLines: 2,
+              ),
+              TextFormField(
+                controller: contextNote,
+                decoration: fieldDecoration('Nota de traspaso'),
+                validator: requiredValue,
+                maxLength: 2000,
+                maxLines: 3,
+              ),
+            ],
           ],
         ),
       ),
@@ -134,8 +160,10 @@ class _AssignmentDialogState extends OperationState<AssignmentDialog> {
             : () {
                 if (form.currentState!.validate()) {
                   Navigator.pop(context, (
-                    selected!,
-                    reassigning ? reason.text.trim() : null,
+                    analystId: selected!,
+                    reason: reassigning ? reason.text.trim() : null,
+                    nextStep: reassigning ? nextStep.text.trim() : null,
+                    contextNote: reassigning ? contextNote.text.trim() : null,
                   ));
                 }
               },

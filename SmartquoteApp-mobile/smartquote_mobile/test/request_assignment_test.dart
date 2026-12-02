@@ -8,8 +8,10 @@ import 'support/fixtures.dart';
 
 void main() {
   testWidgets(
-    'US22 — reassignment requires a reason and sends the viewed version',
+    'US-TB05 — reassignment requires a handoff and sends the viewed version',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final api = TestApi(role: 'PurchaseManager');
       final services = testServices(api);
       addTearDown(services.auth.dispose);
@@ -38,6 +40,15 @@ void main() {
         ...requestFixture(),
         'assignedAnalystId': nextAnalyst,
         'version': 8,
+        'currentHandoff': {
+          'previousAnalystId': currentAnalyst,
+          'analystId': nextAnalyst,
+          'assignedBy': userId,
+          'assignedAt': '2026-12-01T15:00:00Z',
+          'nextStep': 'Comparar las ofertas verificadas',
+          'contextNote': 'Priorizar plazo de entrega',
+          'relatedRecords': {'quotations': '/quotations'},
+        },
       };
       await tester.pumpWidget(
         MaterialApp(
@@ -70,12 +81,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirmar'));
       await tester.pumpAndSettle();
-      expect(find.text('Completa este campo.'), findsOneWidget);
+      expect(find.text('Completa este campo.'), findsNWidgets(3));
       expect(api.calls.where((call) => call.method == 'PUT'), isEmpty);
 
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Motivo de la reasignación'),
         ' Redistribución de carga ',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Siguiente paso'),
+        ' Comparar las ofertas verificadas ',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nota de traspaso'),
+        'Priorizar plazo de entrega',
       );
       await tester.tap(find.text('Confirmar'));
       await tester.pumpAndSettle();
@@ -84,9 +103,22 @@ void main() {
       expect(change.body, {
         'analystId': nextAnalyst,
         'reason': 'Redistribución de carga',
+        'nextStep': 'Comparar las ofertas verificadas',
+        'contextNote': 'Priorizar plazo de entrega',
         'expectedVersion': 7,
       });
-      expect(find.text('Analista responsable: Analista de destino'), findsOneWidget);
+      expect(
+        find.text('Analista responsable: Analista de destino'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Siguiente paso: Comparar las ofertas verificadas'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Nota de traspaso: Priorizar plazo de entrega'),
+        findsOneWidget,
+      );
     },
   );
 

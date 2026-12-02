@@ -15,6 +15,7 @@ class Quotation {
   bool get canConfirm =>
       status == 'RequiresVerification' &&
       lines.isNotEmpty &&
+      !fields.any((f) => f['hasPendingConflict'] == true) &&
       fields
           .where((f) => f['isRequired'] == true)
           .every(
@@ -51,6 +52,14 @@ abstract interface class QuotationRepository {
     Quotation quotation,
     String fieldId,
     String value,
+    String reason, {
+    JsonObject? evidence,
+  });
+  Future<JsonObject> documentPage(String quotationId, int page);
+  Future<void> resolveConflict(
+    Quotation quotation,
+    String fieldId,
+    String candidateId,
     String reason,
   );
   Future<void> addSpecification(

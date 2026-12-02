@@ -7,8 +7,9 @@ import '../../shared/presentation/operation_state.dart';
 import '../../shared/presentation/ui.dart';
 import '../../shared/presentation/form_dialog.dart';
 import '../domain/purchase_request.dart';
+import 'technical_proposals_dialog.dart';
 
-/// US15: origin-linked conversation; a response and a specification revision are separate commands.
+/// The conversation, correction proposal and approval play distinct roles.
 class ClarificationsPanel extends StatefulWidget {
   const ClarificationsPanel({
     super.key,
@@ -49,11 +50,10 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
         );
       }
       for (final id in entries.map((c) => textOf(c, 'requestId')).toSet()) {
-        if (requests.containsKey(id)) continue;
         try {
           requests[id] = await widget.services.requests.get(id);
         } on ApiFailure {
-          // Without access to the request the origin stays generic.
+          requests.remove(id);
         }
       }
     });
@@ -85,7 +85,7 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
     });
   }
 
-  Future<void> revise(JsonObject c) async {
+  Future<void> propose(JsonObject c) async {
     final request = await perform(
       () => widget.services.requests.get(textOf(c, 'requestId')),
     );
@@ -105,9 +105,7 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
     }
     final r = requirements.single;
     var operator = textOf(r, 'operator');
-    var mandatory = r['isMandatory'] == true;
     final form = GlobalKey<FormState>();
-    final name = TextEditingController(text: textOf(r, 'name'));
     final expected = TextEditingController(text: textOf(r, 'expectedValue'));
     final unit = TextEditingController(text: textOf(r, 'unitOfMeasure'));
     final reason = TextEditingController();
@@ -115,25 +113,22 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: const Text('Confirmar nueva especificación'),
+          title: const Text('Proponer corrección técnica'),
           content: SingleChildScrollView(
             child: Form(
               key: form,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Text('Especificación vigente: ${specificationLabel(r)}'),
                   const Text(
-                    'La respuesta no cambia el requisito por sí sola. Confirmar conserva el historial e invalida las evaluaciones anteriores afectadas.',
-                  ),
-                  TextFormField(
-                    controller: name,
-                    decoration: fieldDecoration('Nombre'),
-                    validator: requiredValue,
+                    'El jefe de adquisiciones revisará la propuesta. El requisito vigente se mantiene hasta esa decisión.',
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: operator,
                     isExpanded: true,
+                    decoration: fieldDecoration('Operador'),
                     items: operatorLabels.entries
                         .map(
                           (e) => DropdownMenuItem(
@@ -147,7 +142,8 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: expected,
-                    decoration: fieldDecoration('Valor esperado'),
+                    decoration: fieldDecoration('Valor propuesto'),
+                    maxLength: 250,
                     validator: (v) =>
                         requiredValue(v) ??
                         ([
@@ -164,19 +160,20 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: unit,
-                    decoration: fieldDecoration('Unidad'),
-                  ),
-                  CheckboxListTile(
-                    title: const Text('Obligatorio'),
-                    value: mandatory,
-                    onChanged: r['isMandatory'] == true
-                        ? null
-                        : (v) => update(() => mandatory = v!),
+                    decoration: fieldDecoration('Unidad propuesta'),
+                    maxLength: 30,
                   ),
                   TextFormField(
                     controller: reason,
                     decoration: fieldDecoration('Justificación del cambio'),
-                    validator: requiredValue,
+                    validator: (value) =>
+                        requiredValue(value) ??
+                        (operator == textOf(r, 'operator') &&
+                                expected.text.trim() ==
+                                    textOf(r, 'expectedValue') &&
+                                unit.text.trim() == textOf(r, 'unitOfMeasure')
+                            ? 'Modifica al menos un dato de la especificación.'
+                            : null),
                     maxLines: 3,
                   ),
                 ],
@@ -192,20 +189,18 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
               onPressed: () {
                 if (form.currentState!.validate()) {
                   Navigator.pop(context, <String, dynamic>{
-                    'specification': {
-                      'name': name.text.trim(),
-                      'operator': operator,
+                    if (operator != textOf(r, 'operator')) 'operator': operator,
+                    if (expected.text.trim() != textOf(r, 'expectedValue'))
                       'expectedValue': expected.text.trim(),
+                    if (unit.text.trim() != textOf(r, 'unitOfMeasure'))
                       'unitOfMeasure': unit.text.trim(),
-                      'isMandatory': mandatory,
-                    },
                     'reason': reason.text.trim(),
                     'expectedClarificationVersion': integerOf(c, 'version'),
                     'expectedRequestVersion': request.version,
                   });
                 }
               },
-              child: const Text('Confirmar cambio'),
+              child: const Text('Enviar propuesta'),
             ),
           ],
         ),
@@ -213,13 +208,32 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
     );
     // Controllers belong to the dialog route and are released after its closing animation.
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    for (final controller in [name, expected, unit, reason]) {
+    for (final controller in [expected, unit, reason]) {
       controller.dispose();
     }
     if (payload != null && mounted) {
       await command(
-        () => widget.services.workflows!.revise(textOf(c, 'id'), payload),
+        () => widget.services.workflows!.proposeRevision(
+          textOf(c, 'id'),
+          payload,
+        ),
       );
+    }
+  }
+
+  Future<void> viewProposals(JsonObject clarification) async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (_) => TechnicalProposalsDialog(
+        workflows: widget.services.workflows!,
+        clarificationId: textOf(clarification, 'id'),
+        currentUserId: currentUserId,
+        manager: widget.services.auth.session!.manager,
+      ),
+    );
+    if (changed == true && mounted) {
+      await load();
+      await widget.onChanged?.call();
     }
   }
 
@@ -282,13 +296,17 @@ class _ClarificationsPanelState extends OperationState<ClarificationsPanel> {
                         onPressed: busy ? null : () => answer(c),
                         child: const Text('Responder'),
                       ),
-                    if (textOf(c, 'status') == 'Answered')
+                    if (['Pending', 'Answered'].contains(textOf(c, 'status')))
                       OutlinedButton(
-                        onPressed: busy ? null : () => revise(c),
-                        child: const Text('Revisar especificación'),
+                        onPressed: busy ? null : () => propose(c),
+                        child: const Text('Proponer corrección'),
                       ),
                   ],
                 ),
+              TextButton(
+                onPressed: busy ? null : () => viewProposals(c),
+                child: const Text('Ver propuestas técnicas'),
+              ),
               if (widget.requestId == null)
                 TextButton(
                   onPressed: busy

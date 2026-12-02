@@ -21,6 +21,7 @@ class SmokeApi extends ApiClient {
     bool authenticated = true,
     String? idempotencyKey,
     Duration? timeout,
+    bool binary = false,
     void Function(int, int)? onSendProgress,
   }) async {
     try {
@@ -32,6 +33,7 @@ class SmokeApi extends ApiClient {
         authenticated: authenticated,
         idempotencyKey: idempotencyKey,
         timeout: timeout,
+        binary: binary,
         onSendProgress: onSendProgress,
       );
     } on ApiFailure catch (error) {

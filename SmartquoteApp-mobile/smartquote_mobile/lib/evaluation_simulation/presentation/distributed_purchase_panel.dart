@@ -8,6 +8,8 @@ import '../../shared/presentation/operation_state.dart';
 import '../../shared/presentation/ui.dart';
 import '../../supply_requests/domain/purchase_request.dart';
 import '../domain/evaluation.dart';
+import 'distribution_preview_dialog.dart';
+import 'simulation_history_tools.dart';
 
 class DistributedPurchasePanel extends StatefulWidget {
   const DistributedPurchasePanel({
@@ -34,8 +36,10 @@ class DistributedPurchasePanel extends StatefulWidget {
 class _DistributedPurchasePanelState
     extends OperationState<DistributedPurchasePanel> {
   Simulation? run;
+  List<Simulation> distributedRuns = [];
   PurchaseAward? award;
   JsonObject? budget, pendingApproval;
+  bool retryConfirmed = false;
   bool get manager => widget.services.auth.session!.manager;
   bool get canSimulate =>
       widget.request.status == 'Evaluation' &&
@@ -58,20 +62,17 @@ class _DistributedPurchasePanelState
 
   Future<void> load() async {
     await perform(() async {
-      award = await widget.services.orders.awardByRequest(widget.request.id);
-      if (award != null) {
-        pendingApproval = null;
-        return;
-      }
-      // Keep the original payload and run available if the last response was lost.
+      // Keep the run that may have been approved until its outcome is known.
       if (pendingApproval != null) return;
+      award = await widget.services.orders.awardByRequest(widget.request.id);
       final history = await widget.services.evaluations.history(
         widget.request.id,
       );
-      final distributed = history.where((result) => result.distributed);
+      distributedRuns = history.where((result) => result.distributed).toList();
       final selected =
-          distributed.where((result) => result.current).firstOrNull ??
-          distributed.firstOrNull;
+          distributedRuns.where((result) => result.id == run?.id).firstOrNull ??
+          distributedRuns.where((result) => result.current).firstOrNull ??
+          distributedRuns.firstOrNull;
       run = selected == null
           ? null
           : await widget.services.evaluations.getSimulation(selected.id);
@@ -83,11 +84,39 @@ class _DistributedPurchasePanelState
     budget = null;
     final current = run;
     if (manager &&
+        award == null &&
         current != null &&
         current.current &&
         current.distribution['canApprove'] == true) {
       budget = await widget.services.orders.distributedBudget(current.id);
     }
+  }
+
+  Future<void> preview() async {
+    final result = await perform(() async {
+      final repository = widget.services.evaluations;
+      final scenario = await repository.current(widget.request.id);
+      if (scenario == null) {
+        throw const ApiFailure(
+          'Guarda los criterios en la pestaña Simulación antes de continuar.',
+        );
+      }
+      final quotes = await widget.services.quotations.list(widget.request.id);
+      return (
+        scenario: scenario,
+        quotes: quotes.where((q) => q.verified).toList(),
+      );
+    });
+    if (result == null || !mounted || !widget.active) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => DistributionPreviewDialog(
+        repository: widget.services.evaluations,
+        scenarioId: result.scenario.id,
+        items: widget.request.items,
+        quotations: result.quotes,
+      ),
+    );
   }
 
   Future<void> simulate() async {
@@ -101,6 +130,10 @@ class _DistributedPurchasePanelState
         );
       }
       run = await repository.simulateDistributed(scenario.id);
+      distributedRuns = [
+        run!,
+        ...distributedRuns.where((previous) => previous.id != run!.id),
+      ];
       await checkBudget();
     });
     widget.onBusy(false);
@@ -124,12 +157,10 @@ class _DistributedPurchasePanelState
   Future<void> approve(JsonObject decision) async {
     widget.onBusy(true);
     final approved = await perform(() async {
+      retryConfirmed = false;
       final orders = widget.services.orders;
       try {
-        award = pendingApproval == null
-            ? null
-            : await orders.awardByRequest(widget.request.id);
-        award ??= await orders.approveDistributed(run!.id, decision);
+        award = await orders.approveDistributed(run!.id, decision);
         pendingApproval = null;
         return true;
       } on ApiFailure catch (failure) {
@@ -144,6 +175,35 @@ class _DistributedPurchasePanelState
     });
     widget.onBusy(false);
     if (approved == true && mounted) await widget.onChanged();
+  }
+
+  Future<void> recoverApproval() async {
+    final selected = run!;
+    final result = await perform(() async {
+      retryConfirmed = false;
+      final outcome = await widget.services.orders.approvalOutcome(selected.id);
+      award = outcome.award;
+      if (outcome.issued) {
+        pendingApproval = null;
+      } else {
+        retryConfirmed = true;
+      }
+      return outcome;
+    });
+    if (result == null || !mounted) return;
+    if (result.issued) {
+      notice('Se recuperaron las órdenes emitidas.');
+      await widget.onChanged();
+    } else {
+      notice('Aún no hay una emisión confirmada para esta simulación.');
+    }
+  }
+
+  Future<void> selectRun(String id) async {
+    await perform(() async {
+      run = await widget.services.evaluations.getSimulation(id);
+      await checkBudget();
+    });
   }
 
   String itemName(String id) {
@@ -170,6 +230,32 @@ class _DistributedPurchasePanelState
       children: [
         if (busy) const LinearProgressIndicator(),
         ErrorNotice(error, onRetry: busy ? null : load),
+        if (run != null && distributedRuns.length > 1)
+          DropdownButtonFormField<String>(
+            key: ValueKey('distributed-${run!.id}'),
+            initialValue: run!.id,
+            decoration: fieldDecoration('Simulación distribuida guardada'),
+            items: [
+              for (final entry in distributedRuns)
+                DropdownMenuItem(
+                  value: entry.id,
+                  child: Text(
+                    '${shortId(entry.id)} · ${entry.current ? 'Vigente' : 'Histórica'}',
+                  ),
+                ),
+            ],
+            onChanged: busy || pendingApproval != null
+                ? null
+                : (id) {
+                    if (id != null) selectRun(id);
+                  },
+          ),
+        if (run != null)
+          ComparativeExportButton(
+            key: ValueKey(run!.id),
+            repository: widget.services.evaluations,
+            runId: run!.id,
+          ),
         if (confirmed == null) ...[
           const Text(
             'La simulación asigna cada ítem completo a un proveedor. Usa los criterios guardados en Simulación.',
@@ -177,6 +263,10 @@ class _DistributedPurchasePanelState
           FilledButton(
             onPressed: busy || !canSimulate ? null : simulate,
             child: const Text('Simular compra distribuida'),
+          ),
+          OutlinedButton(
+            onPressed: busy || !canSimulate ? null : preview,
+            child: const Text('Probar una oferta fijada'),
           ),
           if (widget.pendingCriteria)
             const Text(
@@ -235,11 +325,17 @@ class _DistributedPurchasePanelState
               onPressed: busy || !canApprove ? null : confirmApproval,
               child: const Text('Aprobar y emitir órdenes'),
             ),
-          if (manager && pendingApproval != null)
+          if (manager && pendingApproval != null) ...[
             OutlinedButton(
-              onPressed: busy ? null : () => approve(pendingApproval!),
-              child: const Text('Comprobar o reintentar la aprobación'),
+              onPressed: busy ? null : recoverApproval,
+              child: const Text('Consultar si se emitieron las órdenes'),
             ),
+            if (retryConfirmed)
+              FilledButton(
+                onPressed: busy ? null : () => approve(pendingApproval!),
+                child: const Text('Reintentar la misma aprobación'),
+              ),
+          ],
         ] else if (confirmed.distributed)
           InfoCard(
             title: 'Órdenes de la adjudicación',

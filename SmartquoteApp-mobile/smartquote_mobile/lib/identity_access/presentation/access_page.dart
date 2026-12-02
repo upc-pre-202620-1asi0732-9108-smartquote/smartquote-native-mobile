@@ -72,7 +72,10 @@ class _AccessPageState extends OperationState<AccessPage> {
   Widget build(BuildContext context) => Scaffold(
     body: Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.symmetric(
+          horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 24,
+          vertical: 24,
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: Form(
@@ -86,10 +89,12 @@ class _AccessPageState extends OperationState<AccessPage> {
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  'SmartQuote',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineLarge,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'SmartQuote',
+                    style: Theme.of(context).textTheme.headlineLarge,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -117,7 +122,13 @@ class _AccessPageState extends OperationState<AccessPage> {
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
                   autofillHints: const [AutofillHints.email],
-                  decoration: fieldDecoration('Correo electrónico'),
+                  decoration: const InputDecoration(
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text('Correo electrónico'),
+                    ),
+                  ),
                   validator: (v) =>
                       RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
                           .hasMatch(v?.trim() ?? '')

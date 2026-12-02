@@ -8,7 +8,7 @@ Abrir una terminal PowerShell en esta carpeta (donde está `pubspec.yaml`):
 
 ```powershell
 flutter pub get
-flutter run -d chrome --web-port 5173 --dart-define=API_BASE_URL=https://smartquote-api-h8czffe5b4dtg6d7.chilecentral-01.azurewebsites.net
+flutter run -d chrome --web-port 5173 --dart-define=API_BASE_URL=https://13.185.174.32
 ```
 
 Iniciar sesión con una cuenta existente del backend. No se pegan tokens. Las cuentas nuevas requieren aprobación del jefe, salvo la configuración inicial.
@@ -23,14 +23,14 @@ Con emulador o dispositivo conectado:
 
 ```powershell
 flutter devices
-flutter run -d ID_DEL_DISPOSITIVO --dart-define=API_BASE_URL=https://smartquote-api-h8czffe5b4dtg6d7.chilecentral-01.azurewebsites.net
+flutter run -d ID_DEL_DISPOSITIVO --dart-define=API_BASE_URL=https://13.185.174.32
 ```
 
 Sustituir `ID_DEL_DISPOSITIVO` por el identificador de `flutter devices`. Para generar una APK de prueba:
 
 ```powershell
 $env:GRADLE_USER_HOME = Join-Path (Get-Location) 'build\gradle-verification'
-flutter build apk --debug --dart-define=API_BASE_URL=https://smartquote-api-h8czffe5b4dtg6d7.chilecentral-01.azurewebsites.net
+flutter build apk --debug --dart-define=API_BASE_URL=https://13.185.174.32
 ```
 
 Salida: `build/app/outputs/flutter-apk/app-debug.apk`. La caché Gradle separada evita la caché global dañada encontrada en este equipo; `kotlin.incremental=false` evita conflictos entre el proyecto en E: y paquetes en C:. No cambia permisos ni lógica de negocio. Para distribución definitiva faltan firma e identificador propios.
@@ -61,7 +61,7 @@ flutter analyze
 ./tool/run-tests.ps1
 ./tool/run-tests.ps1 -Story US07
 ./tool/run-tests.ps1 -Level Integration
-flutter build web --release --dart-define=API_BASE_URL=https://smartquote-api-h8czffe5b4dtg6d7.chilecentral-01.azurewebsites.net
+flutter build web --release --dart-define=API_BASE_URL=https://13.185.174.32
 ```
 
 `-Level Integration` necesita Docker Desktop y el backend en `E:\smartquote-web-services`: levanta una API/base temporales y ejecuta el flujo HTTP completo, con login real y PDF. No modifica Azure ni la base de demostración. La extracción usa Stub; SUNAT se comprueba mediante contratos controlados y las pruebas del backend.

@@ -53,6 +53,7 @@ abstract interface class ApiGateway {
     bool authenticated = true,
     String? idempotencyKey,
     Duration? timeout,
+    bool binary = false,
     void Function(int sent, int total)? onSendProgress,
   });
 }
